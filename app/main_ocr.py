@@ -30,7 +30,7 @@ try:
     OCR_PROCESSOR_AVAILABLE = True
 except ImportError:
     OCR_PROCESSOR_AVAILABLE = False
-    st.error("❌ Unlimited-OCR processor not available. Please ensure utils/unlimited_ocr_processor.py exists.")
+    st.error("❌ Document extraction is unavailable.")
 
 # Import Master Database Layer
 try:
@@ -120,7 +120,7 @@ def extract_clean_comments(comments_data) -> List[Dict[str, str]]:
     
     return clean_comments
 
-st.set_page_config(page_title="URS Gemini Intelligence", layout="wide")
+st.set_page_config(page_title="URS Extraction", layout="wide")
 st.title("🧠 URS Extraction")
 
 # Semantic Matching Information
@@ -143,18 +143,6 @@ with st.expander("ℹ️ About Semantic Matching (Meaning-Based)", expanded=Fals
     2. **Similarity Calculation**: Measures how similar meanings are
     3. **Semantic Validation**: Detects false positives (opposite meanings, context differences)
     
-    **Matching Thresholds:**
-    - 🎯 Master Database: **0.75** (strict - authoritative source)
-    - 📄 DOCX Comments: **0.50** (moderate - same document context)
-    - 🗄️ Historical DB: **0.40** (lenient - cross-document matching)
-    
-    **Match Quality:**
-    - `0.90-1.00`: Excellent (nearly identical meaning)
-    - `0.75-0.89`: Good (same concept, different wording)
-    - `0.60-0.74`: Moderate (related concepts)
-    - `0.40-0.59`: Weak (some similarity)
-    
-    📖 See `docs/SEMANTIC_MATCHING_GUIDE.md` for detailed examples and technical info.
     """)
 
 # ---------------- Initialize Vector Store (same as standalone script) ----------------
@@ -164,7 +152,7 @@ def init_vectorstore():
         # Use Gemini-specific PostgreSQL database (urs_gemini)
         return PostgresVectorStoreGemini()
     except Exception as e:
-        st.error(f"❌ Failed to initialize PostgreSQL Gemini connection: {e}")
+        st.error(f"❌ Unable to reach the historical database: {e}")
         st.stop()
 
 @st.cache_resource
@@ -192,21 +180,21 @@ with st.sidebar:
     
     # Master Database Status
     if master_db:
-        with st.expander("📋 Master Database (Excel)", expanded=True):
+        with st.expander("📋 Master Database", expanded=True):
             stats = master_db.get_statistics()
             st.metric("Total Requirements", stats['total_requirements'])
             st.metric("With Responses", stats['requirements_with_responses'])
             st.metric("Without Responses", stats['requirements_without_responses'])
-            st.info("✅ Master DB will be checked first before historical DB")
+            st.info("✅ The Master Database is checked first, then historical data")
     else:
         st.warning("⚠️ Master Database not available")
     
     # Historical PostgreSQL Database Status
-    with st.expander("🗄️ Historical Database (PostgreSQL)", expanded=False):
+    with st.expander("🗄️ Historical Database", expanded=False):
         try:
             docs = vectorstore.get_all_documents()
             if docs:
-                st.success(f"✅ Connected to PostgreSQL")
+                st.success("✅ Connected")
                 st.info(f"📚 {len(docs)} documents")
                 
                 total_reqs = sum(doc['requirement_count'] for doc in docs)
@@ -221,10 +209,8 @@ with st.sidebar:
             st.error(f"❌ Database error: {str(e)}")
 
 if not OCR_PROCESSOR_AVAILABLE:
-    st.error("❌ Unlimited-OCR processor not available")
+    st.error("❌ Document extraction is unavailable")
     st.stop()
-
-st.caption("⚙️ Extraction: **Unlimited-OCR** (local model — no API key required)")
 
 # ---------------- Document Processing Section ----------------
 st.header("📄 Document Processing")
@@ -314,11 +300,11 @@ if uploaded_file is not None:
         
         else:
             # Process the document (new file or forced reprocessing)
-            with st.spinner(f"🧠 Processing {filename} with Unlimited-OCR..."):
+            with st.spinner(f"🧠 Processing {filename}..."):
                 # Step 1: Initialize the Unlimited-OCR processor
-                st.info("🧠 Initializing Unlimited-OCR processor...")
+                st.info("🧠 Preparing extraction...")
                 processor = build_processor_from_env()
-                st.success("✅ Unlimited-OCR processor initialized")
+                st.success("✅ Ready to extract")
 
                 # Step 2: Get text out of the document.
                 # PDFs and images go through the vision model; DOCX has a native
@@ -367,7 +353,7 @@ if uploaded_file is not None:
                         tmp.write(uploaded_file.read())
                         tmp_path = tmp.name
                     try:
-                        st.info("🔍 Running Unlimited-OCR on the document pages...")
+                        st.info("🔍 Reading the document pages...")
                         full_text = processor.parse_document(tmp_path)
                     finally:
                         try:
@@ -584,7 +570,7 @@ if uploaded_file is not None:
         
         # Step 5: Save to database only if needed
         if should_process:
-            st.info("💾 Saving to PostgreSQL Gemini database...")
+            st.info("💾 Saving requirements...")
             
             try:
                 # requirement_comment_pairs is already available from broader scope
@@ -667,7 +653,7 @@ if uploaded_file is not None:
                 # LAYER 1: Check Master Database first (Excel)
                 master_db_matches = {}
                 if master_db:
-                    st.info("🔍 **Layer 1:** Checking Master Database (Excel)...")
+                    st.info("🔍 **Layer 1:** Checking the Master Database...")
                     for req in requirements:
                         # Use threshold 0.75 for Master DB - stricter for authoritative source
                         # Ensures high-confidence semantic matches only
@@ -681,7 +667,7 @@ if uploaded_file is not None:
                         st.info("ℹ️ No matches found in Master Database")
                 
                 # LAYER 2: Check Historical PostgreSQL Database
-                st.info("🔍 **Layer 2:** Checking Historical PostgreSQL Database...")
+                st.info("🔍 **Layer 2:** Checking historical data...")
                 
                 # Get ALL requirements from database for comparison
                 all_requirements = vectorstore.get_all_requirements()
@@ -850,27 +836,26 @@ if uploaded_file is not None:
                 # exactly one row now that the layers partition, but counting
                 # the source list keeps this honest either way.
                 total_requirements = len(requirements)
-                _hist_pct = int(round(HISTORICAL_MATCH_THRESHOLD * 100))
                 
                 # Display summary
                 col1, col2, col3, col4 = st.columns(4)
                 with col1:
                     st.metric("📝 Total New Requirements", total_requirements)
                 with col2:
-                    st.metric("📋 Deviation List Matches", len(deviation_list_data), help="Matched from Excel Master Database")
+                    st.metric("📋 Deviation List Matches", len(deviation_list_data), help="Matched from the Master Database")
                 with col3:
-                    st.metric(f"🗄️ Historical Matches (≥{_hist_pct}%)", len(historical_matches_data), help=f"PostgreSQL matches with similarity ≥ {HISTORICAL_MATCH_THRESHOLD}")
+                    st.metric("🗄️ Historical Matches", len(historical_matches_data), help="Matched against previously processed documents")
                 with col4:
-                    st.metric("❌ No Match / Low Similarity", len(no_match_data), help=f"No match, or best match below {HISTORICAL_MATCH_THRESHOLD}")
+                    st.metric("❌ No Match / Low Similarity", len(no_match_data), help="No usable match found")
                 
                 st.subheader("📊 Multi-Layer Requirement Matching Results")
-                st.caption(f"✅ Results split into 3 tables: Deviation List (Master DB), Historical Matches (≥{_hist_pct}%), and No Match / Low Similarity (<{_hist_pct}%). Each requirement appears in exactly one table.")
+                st.caption("✅ Results split into 3 tables: Deviation List, Historical Matches, and No Match. Each requirement appears in exactly one table.")
                 
                 # === TABLE 1: Deviation List (Master Database Matches) ===
                 if deviation_list_data:
                     st.markdown("---")
-                    st.subheader("📋 Table 1: Deviation List (Master Database Matches)")
-                    st.caption(f"✅ {len(deviation_list_data)} requirements matched from Excel Master Database")
+                    st.subheader("📋 Table 1: Deviation List")
+                    st.caption(f"✅ {len(deviation_list_data)} requirements matched from the Master Database")
                     
                     deviation_df = pd.DataFrame(deviation_list_data)
                     deviation_df['Deviations'] = deviation_df['Historical Comments']
@@ -910,8 +895,8 @@ if uploaded_file is not None:
                 # === TABLE 2: Historical Matches (PostgreSQL, above threshold) ===
                 if historical_matches_data:
                     st.markdown("---")
-                    st.subheader(f"🗄️ Table 2: Historical Matches (Similarity ≥ {_hist_pct}%)")
-                    st.caption(f"✅ {len(historical_matches_data)} requirements matched from PostgreSQL with high similarity")
+                    st.subheader("🗄️ Table 2: Historical Matches")
+                    st.caption(f"✅ {len(historical_matches_data)} requirements matched against previously processed documents")
                     
                     historical_df = pd.DataFrame(historical_matches_data)
                     historical_df['Deviations'] = ''  # Empty for user input
@@ -948,16 +933,16 @@ if uploaded_file is not None:
                         key="download_historical"
                     )
                 else:
-                    st.info("ℹ️ No high-similarity matches found in PostgreSQL")
+                    st.info("ℹ️ No historical matches found")
                 
                 # === TABLE 3: No Match, or a match too weak to trust ===
                 if no_match_data:
                     st.markdown("---")
-                    st.subheader(f"❌ Table 3: No Match / Low Similarity (< {_hist_pct}%)")
+                    st.subheader("❌ Table 3: No Match")
                     st.caption(
-                        f"⚠️ {len(no_match_data)} requirements with no usable match - "
-                        f"nothing reached {_hist_pct}%, so a response needs writing from "
-                        f"scratch. No matched requirement is shown because none was accepted.")
+                        "⚠️ {} requirements with no usable match - a response needs writing "
+                        "from scratch. No matched requirement is shown because none "
+                        "was accepted.".format(len(no_match_data)))
                     
                     no_match_df = pd.DataFrame(no_match_data)
                     no_match_df['Deviations'] = ''  # Empty for user input
