@@ -119,109 +119,120 @@ def extract_clean_comments(comments_data) -> List[Dict[str, str]]:
     return clean_comments
 
 st.set_page_config(page_title="URS Requirement Analysis", layout="wide",
-                   initial_sidebar_state="expanded")
+                   initial_sidebar_state="collapsed")
 
 # --------------------------------------------------------------------------- #
-# Brand styling
-#
-# Glatt palette: red #E30613 as a signal colour used sparingly, black for text
-# and structure, white as the ground. Red is reserved for the rule under the
-# masthead, section markers, primary actions and the score column - never for
-# large fills, which is what the brand guidance asks for.
+# Interface styling, following the Glatt product mockups:
+#   light grey ground, one white rounded surface, generous whitespace
+#   status shown as tinted outlined cards and pills rather than filled banners
+#   red reserved for the wordmark, identifiers and the single primary action
 # --------------------------------------------------------------------------- #
+_LOGO_B64 = ""
+try:
+    import base64 as _b64
+    from config import PROJECT_ROOT as _ROOT
+    _logo = _ROOT / "assets" / "glatt-logo.png"
+    if _logo.exists():
+        _LOGO_B64 = _b64.b64encode(_logo.read_bytes()).decode()
+except Exception:
+    pass
+
 st.markdown("""
 <style>
   :root {
-    --brand-red:   #E30613;
-    --brand-black: #000000;
-    --ink:         #111111;
-    --ink-muted:   #5A5A5A;
-    --rule:        #E2E2E2;
-    --ground-alt:  #F7F7F7;
+    --red:        #E30613;
+    --red-soft:   #FEF2F2;
+    --ink:        #1A1A1A;
+    --muted:      #6B7280;
+    --line:       #E5E7EB;
+    --ground:     #F7F7F8;
+    --green:      #2F6B3C;  --green-soft:  #F1F8F2;
+    --amber:      #8A6A12;  --amber-soft:  #FDF8EC;
+    --slate:      #40556B;  --slate-soft:  #F1F5F9;
   }
 
-  .block-container { padding-top: 2rem; padding-bottom: 3rem; max-width: 1180px; }
+  .stApp { background: var(--ground); }
+  .block-container {
+    background: #fff; border: 1px solid var(--line); border-radius: 18px;
+    padding: 0 3rem 3rem; max-width: 1280px; margin-top: 1.5rem;
+  }
 
   /* Masthead */
-  .app-masthead { border-bottom: 3px solid var(--brand-red); padding-bottom: .9rem; margin-bottom: 1.8rem; }
-  .app-masthead h1 {
-    font-size: 1.65rem; font-weight: 700; letter-spacing: .04em;
-    text-transform: uppercase; color: var(--brand-black); margin: 0; line-height: 1.2;
-  }
-  .app-masthead p { margin: .35rem 0 0; color: var(--ink-muted); font-size: .9rem; letter-spacing: .01em; }
+  .gl-top { display: flex; align-items: center; gap: 2rem;
+            border-bottom: 1px solid var(--line); padding: 1.1rem 0 .95rem; margin-bottom: 2rem; }
+  .gl-top img { height: 26px; }
+  .gl-top .gl-nav { color: var(--ink); font-weight: 600; font-size: .93rem; }
+  .gl-top .gl-user { margin-left: auto; color: var(--red); font-weight: 700; font-size: .93rem; }
+  .gl-title { font-size: 1.9rem; font-weight: 700; color: var(--ink); margin: 0 0 .3rem; letter-spacing: -.01em; }
+  .gl-sub   { color: var(--muted); font-size: .95rem; margin: 0 0 1.8rem; }
 
-  /* Section headings: a short red rule instead of an icon */
-  h2, h3 { color: var(--brand-black) !important; font-weight: 600 !important; letter-spacing: .01em; }
-  h2 { font-size: 1.02rem !important; text-transform: uppercase; padding-left: .7rem;
-       border-left: 3px solid var(--brand-red); line-height: 1.3; margin: 2rem 0 .6rem !important; }
-  h3 { font-size: 1rem !important; }
+  /* Section headings */
+  h2 { font-size: .98rem !important; font-weight: 700 !important; color: var(--ink) !important;
+       letter-spacing: .01em; margin: 2.2rem 0 .9rem !important; text-transform: none; border: 0; padding: 0; }
+  h3 { font-size: .92rem !important; font-weight: 600 !important; color: var(--ink) !important; }
 
-  /* Metrics */
+  /* Metrics as tinted outlined cards */
   [data-testid="stMetric"] {
-    background: var(--ground-alt); border: 1px solid var(--rule);
-    border-top: 3px solid var(--brand-red); padding: .9rem 1rem; border-radius: 2px;
+    background: var(--slate-soft); border: 1px solid var(--slate);
+    border-radius: 11px; padding: .85rem 1.05rem;
   }
-  [data-testid="stMetricLabel"] { color: var(--ink-muted) !important; font-size: .74rem !important;
-    text-transform: uppercase; letter-spacing: .07em; }
-  [data-testid="stMetricValue"] { color: var(--brand-black) !important; font-weight: 700 !important; }
+  [data-testid="stMetricLabel"] { color: var(--slate) !important; font-size: .68rem !important;
+    font-weight: 700 !important; text-transform: uppercase; letter-spacing: .07em; }
+  [data-testid="stMetricValue"] { color: var(--ink) !important; font-weight: 700 !important; font-size: 1.75rem !important; }
+  div[data-testid="column"]:nth-of-type(1) [data-testid="stMetric"] { background: var(--red-soft); border-color: var(--red); }
+  div[data-testid="column"]:nth-of-type(1) [data-testid="stMetricLabel"] { color: var(--red) !important; }
+  div[data-testid="column"]:nth-of-type(3) [data-testid="stMetric"] { background: var(--green-soft); border-color: var(--green); }
+  div[data-testid="column"]:nth-of-type(3) [data-testid="stMetricLabel"] { color: var(--green) !important; }
+  div[data-testid="column"]:nth-of-type(4) [data-testid="stMetric"] { background: var(--amber-soft); border-color: var(--amber); }
+  div[data-testid="column"]:nth-of-type(4) [data-testid="stMetricLabel"] { color: var(--amber) !important; }
 
-  /* Actions.
-     Red marks the one primary action on a view. Everything else is a quiet
-     outline button, so "Clear entire library" cannot be mistaken for a routine
-     control - which is exactly what a page of identical red buttons did. */
+  /* Buttons: pill, quiet by default, red for the one primary action */
   .stButton > button, .stDownloadButton > button {
-    background: #fff; color: var(--ink); border: 1px solid #C9C9C9; border-radius: 2px;
-    font-weight: 500; letter-spacing: .01em; padding: .42rem 1rem;
+    background: #fff; color: var(--ink); border: 1px solid #D6D6DA; border-radius: 999px;
+    font-weight: 600; font-size: .88rem; padding: .5rem 1.3rem;
   }
-  .stButton > button:hover, .stDownloadButton > button:hover {
-    border-color: var(--brand-black); color: var(--brand-black); background: #fff;
-  }
+  .stButton > button:hover, .stDownloadButton > button:hover { border-color: var(--ink); color: var(--ink); }
   .stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {
-    background: var(--brand-red); color: #fff; border-color: var(--brand-red); font-weight: 600;
+    background: var(--red); border-color: var(--red); color: #fff; padding: .62rem 1.7rem;
   }
-  .stButton > button[kind="primary"]:hover { background: #B90410; border-color: #B90410; color: #fff; }
+  .stButton > button[kind="primary"]:hover { background: #C10510; border-color: #C10510; color: #fff; }
 
-  /* Destructive action, kept visually separate */
-  .danger-zone { border-top: 1px solid var(--rule); margin: 1.2rem 0 .8rem; }
-  [data-testid="stExpander"] .stButton > button[key="clear_library"] { color: var(--brand-red); }
-
-  /* Compact sidebar statistics */
-  .stat-row { display: flex; justify-content: space-between; align-items: baseline;
-              padding: .38rem 0; border-bottom: 1px solid var(--rule); font-size: .85rem; }
-  .stat-row:last-child { border-bottom: 0; }
-  .stat-row span { color: var(--ink-muted); }
-  .stat-row b { color: var(--brand-black); font-size: 1rem; }
-
-  /* Panels */
-  [data-testid="stExpander"] { border: 1px solid var(--rule); border-radius: 2px; }
-  [data-testid="stExpander"] summary { font-weight: 600; letter-spacing: .01em; }
-
-  /* Tabs */
-  .stTabs [data-baseweb="tab-list"] { gap: 1.6rem; border-bottom: 1px solid var(--rule); }
-  .stTabs [data-baseweb="tab"] { font-weight: 600; letter-spacing: .03em; color: var(--ink-muted); }
-  .stTabs [aria-selected="true"] { color: var(--brand-black) !important;
-    border-bottom: 3px solid var(--brand-red) !important; }
-
-  /* Status messages: a coloured left rule, no filled banners */
-  [data-testid="stAlert"] { border-radius: 2px; border-left-width: 4px; }
-
-  /* Sidebar */
-  section[data-testid="stSidebar"] { background: var(--ground-alt); border-right: 1px solid var(--rule); }
-  section[data-testid="stSidebar"] h2 { font-size: .82rem !important; border-left-color: var(--brand-red); }
+  /* Inputs and panels, rounded to match the cards */
+  [data-testid="stFileUploader"] section,
+  .stSelectbox div[data-baseweb="select"] > div,
+  [data-testid="stExpander"] { border-radius: 12px !important; border-color: var(--line) !important; }
+  [data-testid="stExpander"] summary { font-weight: 600; font-size: .9rem; }
+  [data-testid="stAlert"] { border-radius: 11px; border: 1px solid var(--line); }
 
   /* Tables */
-  [data-testid="stDataFrame"], [data-testid="stDataEditor"] { border: 1px solid var(--rule); border-radius: 2px; }
+  [data-testid="stDataFrame"], [data-testid="stDataEditor"] {
+    border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+  }
 
-  #MainMenu, footer { visibility: hidden; }
+  /* Sidebar */
+  section[data-testid="stSidebar"] { background: #fff; border-right: 1px solid var(--line); }
+  .stat-row { display: flex; justify-content: space-between; align-items: baseline;
+              padding: .45rem 0; border-bottom: 1px solid var(--line); font-size: .86rem; }
+  .stat-row:last-child { border-bottom: 0; }
+  .stat-row span { color: var(--muted); }
+  .stat-row b { color: var(--ink); font-size: 1.05rem; }
+
+  .danger-zone { border-top: 1px solid var(--line); margin: 1.3rem 0 .9rem; }
+
+  #MainMenu, footer, [data-testid="stDecoration"] { display: none; }
 </style>
 """, unsafe_allow_html=True)
 
-st.markdown("""
-<div class="app-masthead">
-  <h1>URS Requirement Analysis</h1>
-  <p>Extract requirements from specification documents and match them against approved responses.</p>
-</div>
-""", unsafe_allow_html=True)
+st.markdown(
+    '<div class="gl-top">'
+    + (f'<img src="data:image/png;base64,{_LOGO_B64}" alt="Glatt"/>' if _LOGO_B64 else '')
+    + '<span class="gl-nav">Requirement Analysis</span>'
+      '<span class="gl-user">URS</span>'
+      '</div>'
+      '<div class="gl-title">URS requirement analysis</div>'
+      '<div class="gl-sub">Extract requirements from specification documents and match them '
+      'against approved responses.</div>',
+    unsafe_allow_html=True)
 
 # ---------------- Initialize Vector Store (same as standalone script) ----------------
 @st.cache_resource
