@@ -166,15 +166,15 @@ st.markdown("""
     object-fit: contain; display: block; flex: 0 0 auto;
   }
   .gl-header .gl-name {
-    font-size: 1.45rem; font-weight: 700; color: var(--ink);
+    font-size: 1.95rem; font-weight: 700; color: var(--ink);
     letter-spacing: -.01em; line-height: 1.1; padding-bottom: .18rem;
   }
   @media (max-width: 640px) { .gl-header img { height: 36px; } }
 
-  h2 { font-size: 1.2rem !important; font-weight: 700 !important; color: var(--ink) !important;
-       margin-top: 2.2rem !important; padding-bottom: .3rem;
+  h2 { font-size: 1.65rem !important; font-weight: 700 !important; color: var(--ink) !important;
+       margin-top: 2.4rem !important; padding-bottom: .35rem;
        border-bottom: 1px solid var(--grey-4); }
-  h3 { font-size: 1.02rem !important; font-weight: 600 !important; color: var(--ink) !important; }
+  h3 { font-size: 1.25rem !important; font-weight: 700 !important; color: var(--ink) !important; }
 
   /* Metrics: white cards, one coloured edge each */
   [data-testid="stMetric"] {
@@ -204,7 +204,7 @@ st.markdown("""
   /* Glyphs on buttons are plain text characters, so they take the button's own
      colour instead of introducing one of their own. */
   .stButton > button p, .stDownloadButton > button p { font-weight: 600; }
-  [data-testid="stHorizontalBlock"] .stButton > button { min-height: 2.5rem; }
+  .stButton > button, .stDownloadButton > button { white-space: nowrap; }
   .stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {
     background: var(--red); border-color: var(--red); color: #fff; }
   .stButton > button[kind="primary"]:hover {
@@ -233,8 +233,8 @@ st.markdown("""
     font-size: .78rem; font-weight: 700;
     display: flex; align-items: center; justify-content: center;
   }
-  .gl-tabletitle { font-size: 1.06rem; font-weight: 700; color: var(--ink); line-height: 1.25; }
-  .gl-tablesub   { font-size: .82rem; color: var(--grey-1); margin-top: .1rem; }
+  .gl-tabletitle { font-size: 1.2rem; font-weight: 700; color: var(--ink); line-height: 1.25; }
+  .gl-tablesub   { font-size: .86rem; color: var(--grey-1); margin-top: .1rem; }
   .gl-count {
     margin-left: auto; flex: 0 0 auto;
     font-size: .95rem; font-weight: 700; color: var(--accent);
@@ -1185,10 +1185,10 @@ if uploaded_file is not None:
 # ---------------- Database Management ----------------
 st.header("Database Management")
 
-col1, col2, col3, _spacer = st.columns([1.4, 1.4, 1.4, 5.8])
+col1, col2, col3, _spacer = st.columns([2, 1.8, 1.6, 4.6])
 
 with col1:
-    if st.button("▤  Show All Documents", use_container_width=True):
+    if st.button("▤  Show All Documents"):
         docs = vectorstore.get_all_documents()
         if docs:
             st.write("**Documents in database:**")
@@ -1198,7 +1198,7 @@ with col1:
             st.info("No documents in database")
 
 with col2:
-    if st.button("✕  Clear Database", use_container_width=True):
+    if st.button("✕  Clear Database"):
         if st.session_state.get('confirm_clear'):
             vectorstore.clear_database()
             st.success("Database cleared!")
@@ -1209,7 +1209,7 @@ with col2:
             st.warning("Click again to confirm database clearing")
 
 with col3:
-    if st.button("↻  Refresh Stats", use_container_width=True):
+    if st.button("↻  Refresh Stats"):
         st.rerun()
 
 # ---------------- Requirements & Comments Viewer Section ----------------
