@@ -201,6 +201,10 @@ st.markdown("""
   }
   .stButton > button:hover, .stDownloadButton > button:hover {
     border-color: var(--black); color: var(--black); }
+  /* Glyphs on buttons are plain text characters, so they take the button's own
+     colour instead of introducing one of their own. */
+  .stButton > button p, .stDownloadButton > button p { font-weight: 600; }
+  [data-testid="stHorizontalBlock"] .stButton > button { min-height: 2.5rem; }
   .stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {
     background: var(--red); border-color: var(--red); color: #fff; }
   .stButton > button[kind="primary"]:hover {
@@ -546,7 +550,7 @@ if uploaded_file is not None:
                                 st.caption(f"Page: {item.get('page_reference')}")
                     
                     # Store in database with enhanced format
-                    if st.button("Save Comments to Database"):
+                    if st.button("↓  Save Comments to Database", type="primary"):
                         with st.spinner("Saving comments to database..."):
                             # Extract requirements and comments for PostgresVectorStoreGemini
                             requirement_texts = [item.get('requirement_text', '') for item in comments_data]
@@ -985,7 +989,7 @@ if uploaded_file is not None:
                     # Export button for Deviation List
                     csv_deviation = edited_deviation_df.to_csv(index=False).encode('utf-8')
                     st.download_button(
-                        label="Download Deviation List as CSV",
+                        label="↓  Download Deviation List as CSV",
                         data=csv_deviation,
                         file_name=f"deviation_list_{filename.replace('.docx', '')}.csv",
                         mime="text/csv",
@@ -1028,7 +1032,7 @@ if uploaded_file is not None:
                     # Export button for Historical Matches
                     csv_historical = edited_historical_df.to_csv(index=False).encode('utf-8')
                     st.download_button(
-                        label="Download Historical Matches as CSV",
+                        label="↓  Download Historical Matches as CSV",
                         data=csv_historical,
                         file_name=f"historical_matches_{filename.replace('.docx', '')}.csv",
                         mime="text/csv",
@@ -1075,7 +1079,7 @@ if uploaded_file is not None:
                     # Export button for No Match
                     csv_no_match = edited_no_match_df.to_csv(index=False).encode('utf-8')
                     st.download_button(
-                        label="Download No Match List as CSV",
+                        label="↓  Download No Match List as CSV",
                         data=csv_no_match,
                         file_name=f"no_match_list_{filename.replace('.docx', '')}.csv",
                         mime="text/csv",
@@ -1099,7 +1103,7 @@ if uploaded_file is not None:
                 
                 csv_all = all_df.to_csv(index=False).encode('utf-8')
                 st.download_button(
-                    label="Download All Results as CSV",
+                    label="↓  Download All Results as CSV",
                     data=csv_all,
                     file_name=f"all_matching_results_{filename.replace('.docx', '')}.csv",
                     mime="text/csv",
@@ -1131,10 +1135,10 @@ if uploaded_file is not None:
 # ---------------- Database Management ----------------
 st.header("Database Management")
 
-col1, col2, col3 = st.columns(3)
+col1, col2, col3, _spacer = st.columns([1.4, 1.4, 1.4, 5.8])
 
 with col1:
-    if st.button("Show All Documents"):
+    if st.button("▤  Show All Documents", use_container_width=True):
         docs = vectorstore.get_all_documents()
         if docs:
             st.write("**Documents in database:**")
@@ -1144,7 +1148,7 @@ with col1:
             st.info("No documents in database")
 
 with col2:
-    if st.button("Clear Database"):
+    if st.button("✕  Clear Database", use_container_width=True):
         if st.session_state.get('confirm_clear'):
             vectorstore.clear_database()
             st.success("Database cleared!")
@@ -1155,7 +1159,7 @@ with col2:
             st.warning("Click again to confirm database clearing")
 
 with col3:
-    if st.button("Refresh Stats"):
+    if st.button("↻  Refresh Stats", use_container_width=True):
         st.rerun()
 
 # ---------------- Requirements & Comments Viewer Section ----------------
