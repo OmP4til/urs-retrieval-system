@@ -591,6 +591,29 @@ def get_docx_comments_with_text_mapping(file_bytes: bytes) -> Dict[str, List[Dic
             document_xml = z.read("word/document.xml")
             doc_root = etree.fromstring(document_xml)
 
+            # Where each comment's anchor sits in document order, counted in
+            # w:t elements. Two anchors can carry identical text in different
+            # places - the same row labels appear in the compressed air table
+            # and again in the chilled water table - and the mapping below is
+            # keyed by text, so it cannot tell them apart on its own. Position
+            # can, and _pair_comments_to_requirements uses it to refuse to
+            # guess between them.
+            anchor_positions: Dict[str, int] = {}
+            _pos = 0
+            for elem in doc_root.iter():
+                try:
+                    _tag = etree.QName(elem.tag).localname
+                except Exception:
+                    _tag = elem.tag.split('}')[-1]
+                if _tag == "t":
+                    _pos += 1
+                elif _tag in ("commentRangeStart", "commentReference"):
+                    _cid = elem.get(f"{{{OOXML_NS['w']}}}id")
+                    if _cid is not None and _cid not in anchor_positions:
+                        anchor_positions[_cid] = _pos
+            for _cid, _record in comments_dict.items():
+                _record["anchor_pos"] = anchor_positions.get(_cid)
+
             text_to_comments: Dict[str, List[Dict[str, Any]]] = {}
             handled_comment_ids = set()
 

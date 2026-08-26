@@ -576,9 +576,6 @@ class UnlimitedOCRProcessor:
 # ---------------------------------------------------------------------- #
 # DOCX comment handling (structural - no model involved)
 # ---------------------------------------------------------------------- #
-COMMENT_MATCH_THRESHOLD = 0.75
-
-
 def _load_docx_comments(file_bytes: bytes) -> Dict[str, List[Dict[str, Any]]]:
     """Read the DOCX comment parts, mapping commented text -> comment records."""
     try:
@@ -608,35 +605,32 @@ def _pair_comments_to_requirements(pairs: List[Dict[str, Any]],
     Attach each DOCX comment to the requirement it is actually anchored to.
 
     A DOCX comment records the exact run of text it covers. That anchor is
-    structural fact, so it is used first and semantic similarity is only a
-    fallback for when extraction reworded the text.
-
-    Three cases, in order:
+    structural fact - the document itself says which words were commented on -
+    so it is the only thing used here. Two cases:
 
     1. The anchor sits inside a requirement - the normal "comment on one
        requirement" case.
     2. A requirement sits inside the anchor - the anchor covers a table or a
        whole section, so every requirement within it gets the comment.
-    3. Neither contains the other - fall back to the single best semantic
-       match above COMMENT_MATCH_THRESHOLD.
+
+    Anything else is left unattached. There is deliberately no similarity
+    fallback: guessing which requirement a comment belongs to reads a comment
+    onto text its author never wrote it against, and a wrong attribution is
+    worse than a missing one. Measured on the GLATT coating URS, the fallback
+    attached 2 comments and both were wrong - a dew point figure anchored to
+    "STS in degC" landed on "STS Operating temperature required" at 0.702.
+
+    An anchor is also skipped when the same anchor text occurs in more than
+    one place in the document, since text alone cannot say which occurrence a
+    comment belongs to. The same row labels appear in the compressed air table
+    and the chilled water table of that URS, which is how one requirement
+    collected both tables' comments.
 
     Containment requires an anchor of at least MIN_ANCHOR_CHARS so that short
     spans ("Yes", "Required") cannot latch onto unrelated requirements.
 
     Returns the number of comments attached.
     """
-    try:
-        from config import COMMENT_MATCH_THRESHOLD as THRESHOLD
-    except ImportError:
-        THRESHOLD = COMMENT_MATCH_THRESHOLD
-
-    try:
-        from utils.extractors import get_semantic_matcher
-        matcher = get_semantic_matcher()
-    except Exception:
-        matcher = None
-        logger.warning("Semantic matcher not available, using word-overlap matching")
-
     MIN_ANCHOR_CHARS = 15
 
     norm_reqs = []
@@ -645,6 +639,9 @@ def _pair_comments_to_requirements(pairs: List[Dict[str, Any]],
         norm_reqs.append((pair, text, _normalise_for_containment(text)))
 
     attached = 0
+    skipped_ambiguous = 0
+    skipped_short = 0
+    skipped_unplaced = 0
 
     def attach(pair, comments, anchor, score, how):
         nonlocal attached
@@ -671,45 +668,44 @@ def _pair_comments_to_requirements(pairs: List[Dict[str, Any]],
         if not norm_anchor:
             continue
 
-        # 1 + 2: structural containment, either direction.
-        matched_any = False
-        if len(norm_anchor) >= MIN_ANCHOR_CHARS:
-            for pair, req_text, norm_req in norm_reqs:
-                if not norm_req:
-                    continue
-                if norm_anchor in norm_req:
-                    attach(pair, comments, anchor, 1.0, 'anchor_in_requirement')
-                    matched_any = True
-                elif norm_req in norm_anchor:
-                    # Anchor spans a table or section containing this
-                    # requirement; every requirement inside it is commented.
-                    attach(pair, comments, anchor, 1.0, 'requirement_in_anchor')
-                    matched_any = True
-
-        if matched_any:
+        # The same anchor text in two places cannot be told apart by text, so
+        # neither occurrence is attached rather than both being attached to
+        # both.
+        positions = {c.get('anchor_pos') for c in comments if c.get('anchor_pos') is not None}
+        if len(positions) > 1:
+            skipped_ambiguous += len(comments)
+            logger.info("Ambiguous anchor %r occurs %d times; %d comment(s) left unattached",
+                        anchor[:60], len(positions), len(comments))
             continue
 
-        # 3: semantic fallback - one best requirement only.
-        best_pair = None
-        best_score = 0.0
-        for pair, req_text, _ in norm_reqs:
-            if not req_text:
-                continue
-            if matcher:
-                score = matcher.calculate_semantic_similarity(req_text, anchor)
-            else:
-                a = set(req_text.lower().split())
-                b = set(anchor.lower().split())
-                score = len(a & b) / max(len(a | b), 1)
-            if score > best_score:
-                best_score = score
-                best_pair = pair
+        if len(norm_anchor) < MIN_ANCHOR_CHARS:
+            skipped_short += len(comments)
+            logger.info("Anchor %r too short to place; %d comment(s) left unattached",
+                        anchor[:60], len(comments))
+            continue
 
-        if best_pair is not None and best_score >= THRESHOLD:
-            attach(best_pair, comments, anchor, best_score, 'semantic')
-        else:
-            logger.info("No requirement for comment anchored to %r (best %.3f)",
-                        anchor[:60], best_score)
+        matched_any = False
+        for pair, req_text, norm_req in norm_reqs:
+            if not norm_req:
+                continue
+            if norm_anchor in norm_req:
+                attach(pair, comments, anchor, 1.0, 'anchor_in_requirement')
+                matched_any = True
+            elif norm_req in norm_anchor:
+                # Anchor spans a table or section containing this requirement;
+                # every requirement inside it is commented.
+                attach(pair, comments, anchor, 1.0, 'requirement_in_anchor')
+                matched_any = True
+
+        if not matched_any:
+            skipped_unplaced += len(comments)
+            logger.info("No requirement contains or is contained by anchor %r; "
+                        "%d comment(s) left unattached", anchor[:60], len(comments))
+
+    if skipped_ambiguous or skipped_short or skipped_unplaced:
+        logger.info("Comments left unattached - %d ambiguous anchor, %d anchor too short, "
+                    "%d no containing requirement", skipped_ambiguous, skipped_short,
+                    skipped_unplaced)
 
     return attached
 

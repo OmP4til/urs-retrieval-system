@@ -87,7 +87,10 @@ UNLIMITED_OCR_CACHE_DIR = os.getenv("UNLIMITED_OCR_CACHE_DIR") or None
 # lifting and positioning device, inlet air temperature, MOC certificates,
 # solution tank and stirrer. False pairs start at about 0.56.
 MASTER_DB_THRESHOLD = float(os.getenv("MASTER_DB_THRESHOLD", "0.58"))
-COMMENT_MATCH_THRESHOLD = float(os.getenv("COMMENT_MATCH_THRESHOLD", "0.70"))
+# Comments are placed by their DOCX anchor alone - see
+# _pair_comments_to_requirements - so there is no comment similarity
+# threshold. A comment whose anchor cannot be placed is left unattached
+# rather than guessed onto the nearest requirement.
 POSTGRES_SEARCH_THRESHOLD = float(os.getenv("POSTGRES_SEARCH_THRESHOLD", "0.30"))
 # 0.60 so genuine paraphrases count, not only near-verbatim text. Embeddings
 # retrieve the right requirement well below 0.70 - "easy to reach for servicing
