@@ -236,13 +236,6 @@ processing_mode = st.radio(
     help="Choose whether to match against existing data, store new requirements, or extract comments/responses"
 )
 
-# User comments
-user_comments = st.text_area(
-    "📝 Comments (Optional)",
-    placeholder="Add any comments about this document analysis...",
-    help="Optional comments that will be stored with the requirements"
-)
-
 # Force reprocess option
 force_reprocess = st.checkbox(
     "🔄 Force Reprocess",
@@ -631,13 +624,11 @@ if uploaded_file is not None:
                             all_comments.extend(pair.get('comments', []))
                         if all_comments:
                             comments_metadata = all_comments
-                    elif user_comments:
-                        comments_metadata = [{'text': user_comments, 'author': 'User', 'type': 'general'}]
                     
                     success = vectorstore.add_requirements(
                         requirements=requirement_texts,
                         document_name=filename,
-                        comments=str(comments_metadata) if comments_metadata else user_comments
+                        comments=str(comments_metadata) if comments_metadata else None
                     )
                 
                 if success:
