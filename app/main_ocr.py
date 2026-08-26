@@ -8,6 +8,7 @@ PostgresVectorStoreGemini class - those names are historical, the schema is
 shared with the Gemini branch so both can be compared on the same data.
 """
 
+import contextlib
 import sys
 import os
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -118,14 +119,14 @@ def extract_clean_comments(comments_data) -> List[Dict[str, str]]:
 
     return clean_comments
 
-st.set_page_config(page_title="URS Requirement Analysis", layout="wide",
-                   initial_sidebar_state="collapsed")
+st.set_page_config(page_title="URS Requirement Analysis", layout="wide")
 
 # --------------------------------------------------------------------------- #
-# Interface styling, following the Glatt product mockups:
-#   light grey ground, one white rounded surface, generous whitespace
-#   status shown as tinted outlined cards and pills rather than filled banners
-#   red reserved for the wordmark, identifiers and the single primary action
+# Brand layer.
+#
+# Deliberately thin: the layout is the original one, on the default white
+# ground. This only applies the Glatt palette - red as the single signal
+# colour, the secondary blue and green for status - plus the logo.
 # --------------------------------------------------------------------------- #
 _LOGO_B64 = ""
 try:
@@ -140,99 +141,81 @@ except Exception:
 st.markdown("""
 <style>
   :root {
-    --red:        #E30613;
-    --red-soft:   #FEF2F2;
-    --ink:        #1A1A1A;
-    --muted:      #6B7280;
-    --line:       #E5E7EB;
-    --ground:     #F7F7F8;
-    --green:      #2F6B3C;  --green-soft:  #F1F8F2;
-    --amber:      #8A6A12;  --amber-soft:  #FDF8EC;
-    --slate:      #40556B;  --slate-soft:  #F1F5F9;
+    /* Primary */
+    --red:   #E30613;  --red-dark: #B8050F;  --red-soft: #FDECEE;
+    /* Secondary (brandbook) */
+    --blue:  #52b2d0;  --blue-ink: #2B7A96;  --blue-soft: #EEF7FB;
+    --green: #aecd60;  --green-ink: #5F8320;  --green-soft: #F4F9E9;
+    /* Greyscale */
+    --ink: #1A1A1A;  --muted: #6E6E73;  --line: #E2E2E5;  --wash: #F5F5F6;
   }
 
-  .stApp { background: var(--ground); }
-  .block-container {
-    background: #fff; border: 1px solid var(--line); border-radius: 18px;
-    padding: 0 3rem 3rem; max-width: 1280px; margin-top: 1.5rem;
-  }
+  .block-container { padding-top: 1.2rem; max-width: 1400px; }
 
-  /* Masthead */
-  .gl-top { display: flex; align-items: center; gap: 2rem;
-            border-bottom: 1px solid var(--line); padding: 1.1rem 0 .95rem; margin-bottom: 2rem; }
-  .gl-top img { height: 26px; }
-  .gl-top .gl-nav { color: var(--ink); font-weight: 600; font-size: .93rem; }
-  .gl-top .gl-user { margin-left: auto; color: var(--red); font-weight: 700; font-size: .93rem; }
-  .gl-title { font-size: 1.9rem; font-weight: 700; color: var(--ink); margin: 0 0 .3rem; letter-spacing: -.01em; }
-  .gl-sub   { color: var(--muted); font-size: .95rem; margin: 0 0 1.8rem; }
+  /* Masthead: logo top left, red rule beneath */
+  .gl-head { display: flex; align-items: center;
+             padding-bottom: .9rem; margin-bottom: 1.6rem;
+             border-bottom: 2px solid var(--red); }
+  .gl-head img { height: 38px; }
 
-  /* Section headings */
-  h2 { font-size: .98rem !important; font-weight: 700 !important; color: var(--ink) !important;
-       letter-spacing: .01em; margin: 2.2rem 0 .9rem !important; text-transform: none; border: 0; padding: 0; }
-  h3 { font-size: .92rem !important; font-weight: 600 !important; color: var(--ink) !important; }
+  h1 { font-size: 1.85rem !important; font-weight: 700 !important;
+       color: var(--ink) !important; letter-spacing: -.01em; padding-top: 0 !important; }
+  h2 { font-size: 1.15rem !important; font-weight: 700 !important; color: var(--ink) !important;
+       margin-top: 2rem !important; padding-bottom: .35rem;
+       border-bottom: 1px solid var(--line); }
+  h3 { font-size: 1rem !important; font-weight: 600 !important; color: var(--ink) !important; }
 
-  /* Metrics as tinted outlined cards */
+  /* Metrics: light cards, coloured left edge by meaning */
   [data-testid="stMetric"] {
-    background: var(--slate-soft); border: 1px solid var(--slate);
-    border-radius: 11px; padding: .85rem 1.05rem;
+    background: var(--wash); border-left: 4px solid var(--muted);
+    border-radius: 6px; padding: .8rem 1rem;
   }
-  [data-testid="stMetricLabel"] { color: var(--slate) !important; font-size: .68rem !important;
-    font-weight: 700 !important; text-transform: uppercase; letter-spacing: .07em; }
-  [data-testid="stMetricValue"] { color: var(--ink) !important; font-weight: 700 !important; font-size: 1.75rem !important; }
-  div[data-testid="column"]:nth-of-type(1) [data-testid="stMetric"] { background: var(--red-soft); border-color: var(--red); }
-  div[data-testid="column"]:nth-of-type(1) [data-testid="stMetricLabel"] { color: var(--red) !important; }
-  div[data-testid="column"]:nth-of-type(3) [data-testid="stMetric"] { background: var(--green-soft); border-color: var(--green); }
-  div[data-testid="column"]:nth-of-type(3) [data-testid="stMetricLabel"] { color: var(--green) !important; }
-  div[data-testid="column"]:nth-of-type(4) [data-testid="stMetric"] { background: var(--amber-soft); border-color: var(--amber); }
-  div[data-testid="column"]:nth-of-type(4) [data-testid="stMetricLabel"] { color: var(--amber) !important; }
+  [data-testid="stMetricLabel"] { color: var(--muted) !important; font-size: .78rem !important;
+    font-weight: 600 !important; }
+  [data-testid="stMetricValue"] { color: var(--ink) !important; font-weight: 700 !important;
+    font-size: 1.7rem !important; }
+  div[data-testid="column"]:nth-of-type(1) [data-testid="stMetric"] {
+    background: var(--red-soft); border-left-color: var(--red); }
+  div[data-testid="column"]:nth-of-type(3) [data-testid="stMetric"] {
+    background: var(--green-soft); border-left-color: var(--green); }
+  div[data-testid="column"]:nth-of-type(4) [data-testid="stMetric"] {
+    background: var(--blue-soft); border-left-color: var(--blue); }
 
-  /* Buttons: pill, quiet by default, red for the one primary action */
+  /* Buttons: red only for the primary action */
   .stButton > button, .stDownloadButton > button {
-    background: #fff; color: var(--ink); border: 1px solid #D6D6DA; border-radius: 999px;
-    font-weight: 600; font-size: .88rem; padding: .5rem 1.3rem;
+    border-radius: 6px; font-weight: 600; border: 1px solid #CFCFD4;
+    background: #fff; color: var(--ink);
   }
-  .stButton > button:hover, .stDownloadButton > button:hover { border-color: var(--ink); color: var(--ink); }
+  .stButton > button:hover, .stDownloadButton > button:hover {
+    border-color: var(--ink); color: var(--ink); }
   .stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {
-    background: var(--red); border-color: var(--red); color: #fff; padding: .62rem 1.7rem;
-  }
-  .stButton > button[kind="primary"]:hover { background: #C10510; border-color: #C10510; color: #fff; }
+    background: var(--red); border-color: var(--red); color: #fff; }
+  .stButton > button[kind="primary"]:hover {
+    background: var(--red-dark); border-color: var(--red-dark); color: #fff; }
 
-  /* Inputs and panels, rounded to match the cards */
-  [data-testid="stFileUploader"] section,
-  .stSelectbox div[data-baseweb="select"] > div,
-  [data-testid="stExpander"] { border-radius: 12px !important; border-color: var(--line) !important; }
-  [data-testid="stExpander"] summary { font-weight: 600; font-size: .9rem; }
-  [data-testid="stAlert"] { border-radius: 11px; border: 1px solid var(--line); }
-
-  /* Tables */
-  [data-testid="stDataFrame"], [data-testid="stDataEditor"] {
-    border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
-  }
+  /* Status colours follow the palette instead of Streamlit defaults */
+  [data-testid="stAlert"] { border-radius: 6px; }
 
   /* Sidebar */
-  section[data-testid="stSidebar"] { background: #fff; border-right: 1px solid var(--line); }
+  section[data-testid="stSidebar"] { border-right: 1px solid var(--line); }
   .stat-row { display: flex; justify-content: space-between; align-items: baseline;
-              padding: .45rem 0; border-bottom: 1px solid var(--line); font-size: .86rem; }
+              padding: .4rem 0; border-bottom: 1px solid var(--line); font-size: .88rem; }
   .stat-row:last-child { border-bottom: 0; }
   .stat-row span { color: var(--muted); }
   .stat-row b { color: var(--ink); font-size: 1.05rem; }
 
-  .danger-zone { border-top: 1px solid var(--line); margin: 1.3rem 0 .9rem; }
+  .danger-zone { border-top: 1px solid var(--line); margin: 1.2rem 0 .8rem; }
 
   #MainMenu, footer, [data-testid="stDecoration"] { display: none; }
 </style>
 """, unsafe_allow_html=True)
 
-st.markdown(
-    '<div class="gl-top">'
-    + (f'<img src="data:image/png;base64,{_LOGO_B64}" alt="Glatt"/>' if _LOGO_B64 else '')
-    + '<span class="gl-nav">Requirement Analysis</span>'
-      '<span class="gl-user">URS</span>'
-      '</div>'
-      '<div class="gl-title">URS requirement analysis</div>'
-      '<div class="gl-sub">Extract requirements from specification documents and match them '
-      'against approved responses.</div>',
-    unsafe_allow_html=True)
+if _LOGO_B64:
+    st.markdown(
+        f'<div class="gl-head"><img src="data:image/png;base64,{_LOGO_B64}" alt="Glatt"/></div>',
+        unsafe_allow_html=True)
+
+st.title("URS Extraction")
 
 # ---------------- Initialize Vector Store (same as standalone script) ----------------
 @st.cache_resource
@@ -346,7 +329,7 @@ if uploaded_file is not None:
         should_process = force_reprocess or not file_exists
 
         if file_exists and not force_reprocess:
-            st.info(f"ℹ '{filename}' already exists in database. Using existing data for matching analysis...")
+            st.info(f"'{filename}' already exists in database. Using existing data for matching analysis...")
 
             # Get existing requirements from database instead of re-extracting
             with st.spinner(f"Loading existing requirements for {filename}..."):
@@ -629,19 +612,19 @@ if uploaded_file is not None:
                                     st.write("** Comment Authors:**")
                                     for author in sorted(authors):
                                         st.write(f"• {author}")
-                                    st.write("**� Comment Types:**")
+                                    st.write("**Comment Types:**")
                                     for ctype in sorted(comment_types):
                                         st.write(f"• {ctype}")
 
                                 # Show sample pairings
                                 if paired_reqs:
-                                    st.write("**� Sample Requirement-Comment Pairings:**")
+                                    st.write("**Sample Requirement-Comment Pairings:**")
                                     for i, pair in enumerate(paired_reqs[:3]):  # Show first 3 pairs
                                         req_text = pair['requirement'].get('text', '')[:100] + "..."
                                         comment_count = len(pair.get('comments', []))
                                         st.write(f"• **Req {i+1}:** {req_text}  **{comment_count} comments**")
                     else:
-                        st.info("ℹ No comments found associated with requirements")
+                        st.info("No comments found associated with requirements")
 
         # Step 4: Display analysis summary for all cases
         with st.expander("Extraction Summary", expanded=True):
@@ -691,7 +674,7 @@ if uploaded_file is not None:
 
                     # Show pairing statistics
                     paired_count = sum(1 for pair in requirement_comment_pairs if pair.get('comments'))
-                    st.write(f"� **Pairing Stats:** {paired_count}/{len(requirement_comment_pairs)} requirements have associated comments")
+                    st.write(f"**Pairing Stats:** {paired_count}/{len(requirement_comment_pairs)} requirements have associated comments")
 
                 else:
                     # Fallback to old method for compatibility
@@ -726,7 +709,7 @@ if uploaded_file is not None:
                         st.success(f"Saved {added} new requirements "
                                    f"({skipped} already in the database, skipped)")
                     elif skipped and not added:
-                        st.info(f"ℹ Nothing new to save — all {skipped} requirements "
+                        st.info(f"Nothing new to save — all {skipped} requirements "
                                 f"are already stored for this document")
                     else:
                         st.success(f"Successfully saved {added} requirements to database!")
@@ -764,7 +747,7 @@ if uploaded_file is not None:
                     if master_db_matches:
                         st.success(f"Found {len(master_db_matches)} matches in Master Database!")
                     else:
-                        st.info("ℹ No matches found in Master Database")
+                        st.info("No matches found in Master Database")
 
                 # LAYER 2: Check Requirement Library
                 st.info("**Layer 2:** Checking Requirement Library...")
@@ -991,7 +974,7 @@ if uploaded_file is not None:
                         key="download_deviation"
                     )
                 else:
-                    st.info("ℹ No matches found in Master Database")
+                    st.info("No matches found in Master Database")
 
                 # === TABLE 2: Historical Matches (, above threshold) ===
                 if historical_matches_data:
@@ -1129,9 +1112,8 @@ if uploaded_file is not None:
         st.exception(e)
 
 # ---------------- Library Management ----------------
-# Collapsed: these are occasional housekeeping actions, not the main task.
-st.divider()
-library_panel = st.expander("Library management", expanded=False)
+st.header("Library Management")
+library_panel = contextlib.nullcontext()
 with library_panel:
 
   col1, col2, col3 = st.columns([1, 1, 3])
@@ -1162,7 +1144,8 @@ with library_panel:
             st.warning("This deletes every stored requirement. Click again to confirm.")
 
 # ---------------- Browse Requirements ----------------
-browse_panel = st.expander("Browse stored requirements", expanded=False)
+st.header("Requirements & Comments")
+browse_panel = contextlib.nullcontext()
 with browse_panel:
 
   # Document selection for viewing
@@ -1266,7 +1249,7 @@ with browse_panel:
                               # Show raw data for debugging (limited)
                               st.caption(f"Raw data: {str(comments_data)[:100]}...")
                       else:
-                          st.info("ℹ No comments associated with this requirement")
+                          st.info("No comments associated with this requirement")
 
                       # Show extraction metadata
                       extraction_type = req.get('extraction_type', 'unknown')
