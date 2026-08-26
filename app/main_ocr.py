@@ -218,9 +218,52 @@ st.markdown("""
   [data-testid="stExpander"] { border-radius: 4px; }
   [data-testid="stDataFrame"] { border: 1px solid var(--grey-4); border-radius: 4px; }
 
+  /* Result table headers. Each of the three tables gets the accent of its
+     matching metric, so the count at the top and the table below it read as
+     the same thing. */
+  .gl-tablehead {
+    display: flex; align-items: center; gap: .9rem;
+    margin: 2.4rem 0 .8rem; padding: .75rem 1rem;
+    background: var(--soft); border: 1px solid var(--grey-4);
+    border-left: 4px solid var(--accent); border-radius: 4px;
+  }
+  .gl-tablenum {
+    flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%;
+    background: var(--accent); color: #fff;
+    font-size: .78rem; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .gl-tabletitle { font-size: 1.06rem; font-weight: 700; color: var(--ink); line-height: 1.25; }
+  .gl-tablesub   { font-size: .82rem; color: var(--grey-1); margin-top: .1rem; }
+  .gl-count {
+    margin-left: auto; flex: 0 0 auto;
+    font-size: .95rem; font-weight: 700; color: var(--accent);
+    background: #fff; border: 1px solid var(--accent);
+    border-radius: 999px; padding: .12rem .7rem; white-space: nowrap;
+  }
+
   #MainMenu, footer, [data-testid="stDecoration"] { display: none; }
 </style>
 """, unsafe_allow_html=True)
+
+_TABLE_ACCENTS = {
+    "red":   ("#E30613", "#FDECEE"),
+    "green": ("#7FA032", "#F4F9E9"),
+    "blue":  ("#3E93B0", "#EDF6FA"),
+}
+
+
+def table_header(number, title, subtitle, count, accent="red"):
+    """One result table's header: number, title, subtitle and a count pill."""
+    colour, soft = _TABLE_ACCENTS[accent]
+    st.markdown(
+        f'<div class="gl-tablehead" style="--accent:{colour};--soft:{soft}">'
+        f'<span class="gl-tablenum">{number}</span>'
+        f'<div><div class="gl-tabletitle">{title}</div>'
+        f'<div class="gl-tablesub">{subtitle}</div></div>'
+        f'<span class="gl-count">{count}</span></div>',
+        unsafe_allow_html=True)
+
 
 st.markdown(
     '<div class="gl-header">'
@@ -959,11 +1002,13 @@ if uploaded_file is not None:
                 
                 # === TABLE 1: Deviation List (Master Database Matches) ===
                 if deviation_list_data:
-                    st.markdown("---")
-                    st.subheader("Table 1: Deviation List")
-                    st.caption(f"{len(deviation_list_data)} requirements matched from the Master Database")
-                    
+                    table_header(1, "Deviation List",
+                                 "Matched against the Master Database",
+                                 f"{len(deviation_list_data)} requirements", "red")
+
                     deviation_df = pd.DataFrame(deviation_list_data)
+                    deviation_df['Similarity Score'] = pd.to_numeric(
+                        deviation_df['Similarity Score'], errors='coerce')
                     deviation_df['Deviations'] = deviation_df['Historical Comments']
                     
                     column_order = ['New Requirement', 'Category', 'Priority', 'Deviations', 
@@ -976,6 +1021,9 @@ if uploaded_file is not None:
                         width='stretch',
                         hide_index=True,
                         column_config={
+                            "Similarity Score": st.column_config.ProgressColumn(
+                                "Similarity", min_value=0.0, max_value=1.0,
+                                format="%.2f", width="small"),
                             "Deviations": st.column_config.TextColumn("Deviations / Response", max_chars=1000, width="large"),
                             "New Requirement": st.column_config.TextColumn("New Requirement", width="large"),
                             "Matched Requirement": st.column_config.TextColumn("Matched Requirement", width="large")
@@ -1000,11 +1048,13 @@ if uploaded_file is not None:
                 
                 # === TABLE 2: Historical Matches (PostgreSQL, above threshold) ===
                 if historical_matches_data:
-                    st.markdown("---")
-                    st.subheader("Table 2: Historical Matches")
-                    st.caption(f"{len(historical_matches_data)} requirements matched against previously processed documents")
-                    
+                    table_header(2, "Historical Matches",
+                                 "Matched against previously processed documents",
+                                 f"{len(historical_matches_data)} requirements", "green")
+
                     historical_df = pd.DataFrame(historical_matches_data)
+                    historical_df['Similarity Score'] = pd.to_numeric(
+                        historical_df['Similarity Score'], errors='coerce')
                     historical_df['Deviations'] = ''  # Empty for user input
                     
                     column_order = ['New Requirement', 'Category', 'Priority', 'Deviations',
@@ -1018,6 +1068,9 @@ if uploaded_file is not None:
                         width='stretch',
                         hide_index=True,
                         column_config={
+                            "Similarity Score": st.column_config.ProgressColumn(
+                                "Similarity", min_value=0.0, max_value=1.0,
+                                format="%.2f", width="small"),
                             "Deviations": st.column_config.TextColumn("Deviations / Response", max_chars=1000, width="large"),
                             "New Requirement": st.column_config.TextColumn("New Requirement", width="large"),
                             "Matched Requirement": st.column_config.TextColumn("Matched Requirement", width="large"),
@@ -1043,12 +1096,9 @@ if uploaded_file is not None:
                 
                 # === TABLE 3: No Match, or a match too weak to trust ===
                 if no_match_data:
-                    st.markdown("---")
-                    st.subheader("Table 3: No Match")
-                    st.caption(
-                        "{} requirements with no usable match - a response needs writing "
-                        "from scratch. No matched requirement is shown because none "
-                        "was accepted.".format(len(no_match_data)))
+                    table_header(3, "No Match",
+                                 "No usable match - a response needs writing from scratch",
+                                 f"{len(no_match_data)} requirements", "blue")
                     
                     no_match_df = pd.DataFrame(no_match_data)
                     no_match_df['Deviations'] = ''  # Empty for user input
@@ -1090,7 +1140,7 @@ if uploaded_file is not None:
                 
                 # Export all combined
                 st.markdown("---")
-                st.subheader("Export All Results")
+                st.subheader("Export all results")
                 
                 # Combine all for full export
                 all_data = deviation_list_data + historical_matches_data + no_match_data
