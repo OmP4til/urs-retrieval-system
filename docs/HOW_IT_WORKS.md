@@ -1,4 +1,4 @@
-# URS Requirement Analysis — How It Works
+# URS Response — How It Works
 
 A technical walkthrough of the pipeline: what each stage does, which model
 performs it, and how the system is designed to scale as the requirement

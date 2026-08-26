@@ -120,7 +120,7 @@ def extract_clean_comments(comments_data) -> List[Dict[str, str]]:
     
     return clean_comments
 
-st.set_page_config(page_title="URS Extraction", layout="wide")
+st.set_page_config(page_title="URS Response", layout="wide")
 
 # --------------------------------------------------------------------------- #
 # Glatt brand theme.
@@ -268,7 +268,7 @@ def table_header(number, title, subtitle, count, accent="red"):
 st.markdown(
     '<div class="gl-header">'
     + (f'<img src="data:image/png;base64,{_LOGO_B64}" alt="Glatt"/>' if _LOGO_B64 else '')
-    + '<span class="gl-name">URS Extraction</span>'
+    + '<span class="gl-name">URS Response</span>'
       '</div>',
     unsafe_allow_html=True)
 
