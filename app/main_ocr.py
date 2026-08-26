@@ -172,7 +172,7 @@ st.markdown("""
   @media (max-width: 640px) { .gl-header img { height: 36px; } }
 
   h2 { font-size: 1.65rem !important; font-weight: 700 !important; color: var(--ink) !important;
-       margin-top: 2.4rem !important; padding-bottom: .35rem;
+       margin: 2.6rem 0 1.25rem !important; padding-bottom: .45rem;
        border-bottom: 1px solid var(--grey-4); }
   h3 { font-size: 1.25rem !important; font-weight: 700 !important; color: var(--ink) !important; }
 
@@ -196,7 +196,7 @@ st.markdown("""
 
   /* Buttons: red is the primary action only */
   .stButton > button, .stDownloadButton > button {
-    border-radius: 4px; font-weight: 600;
+    border-radius: 8px; font-weight: 600; padding: .45rem 1.05rem;
     background: #fff; color: var(--ink); border: 1px solid var(--grey-3);
   }
   .stButton > button:hover, .stDownloadButton > button:hover {
