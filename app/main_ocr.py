@@ -1,5 +1,4 @@
-"""
-Streamlit App for the Unlimited-OCR branch - local OCR extraction only.
+"""Streamlit App for the Unlimited-OCR branch - local OCR extraction only.
 
 Documents are parsed by Baidu's Unlimited-OCR model and requirements are
 structured from the parsed markdown. No Gemini, no API key.
@@ -30,7 +29,7 @@ try:
     OCR_PROCESSOR_AVAILABLE = True
 except ImportError:
     OCR_PROCESSOR_AVAILABLE = False
-    st.error("❌ Unlimited-OCR processor not available. Please ensure utils/unlimited_ocr_processor.py exists.")
+    st.error("Document processing is unavailable. Please contact support.")
 
 # Import Master Database Layer
 try:
@@ -38,25 +37,24 @@ try:
     MASTER_DB_AVAILABLE = True
 except ImportError:
     MASTER_DB_AVAILABLE = False
-    st.warning("⚠️ Master Database module not available. Will skip master database check.")
+    st.warning("Master Database module not available. Will skip master database check.")
 
 # Load environment variables from the parent directory
 load_dotenv(os.path.join(os.path.dirname(__file__), '..', '.env'))
 
 def extract_clean_comments(comments_data) -> List[Dict[str, str]]:
-    """
-    Extract clean, readable comments from various comment data formats.
+    """Extract clean, readable comments from various comment data formats.
     Returns a list of comment dictionaries with 'text' and 'author' keys.
     """
     clean_comments = []
-    
+
     if not comments_data:
         return clean_comments
-        
+
     try:
         import json
         import re
-        
+
         # Handle string JSON format
         if isinstance(comments_data, str):
             try:
@@ -65,7 +63,7 @@ def extract_clean_comments(comments_data) -> List[Dict[str, str]]:
                 # Try to extract comment_text using regex for malformed JSON
                 comment_matches = re.findall(r'"comment_text"\s*:\s*"([^"]*)"', comments_data)
                 author_matches = re.findall(r'"author"\s*:\s*"([^"]*)"', comments_data)
-                
+
                 for i, comment_text in enumerate(comment_matches):
                     author = author_matches[i] if i < len(author_matches) else "Unknown"
                     clean_comments.append({
@@ -75,7 +73,7 @@ def extract_clean_comments(comments_data) -> List[Dict[str, str]]:
                 return clean_comments
         else:
             parsed_comments = comments_data
-            
+
         # Handle structured dictionary format
         if isinstance(parsed_comments, dict):
             if 'comments' in parsed_comments:
@@ -93,7 +91,7 @@ def extract_clean_comments(comments_data) -> List[Dict[str, str]]:
                     'text': parsed_comments.get('comment_text', parsed_comments.get('text', 'No comment text')),
                     'author': parsed_comments.get('author', 'Unknown')
                 })
-        
+
         # Handle list format
         elif isinstance(parsed_comments, list):
             for comment in parsed_comments:
@@ -108,7 +106,7 @@ def extract_clean_comments(comments_data) -> List[Dict[str, str]]:
                         'text': comment,
                         'author': 'Unknown'
                     })
-                    
+
     except Exception as e:
         # Last resort: try to extract any readable text
         text_content = str(comments_data)
@@ -117,45 +115,89 @@ def extract_clean_comments(comments_data) -> List[Dict[str, str]]:
                 'text': text_content[:200] + "..." if len(text_content) > 200 else text_content,
                 'author': 'Unknown'
             })
-    
+
     return clean_comments
 
-st.set_page_config(page_title="URS Gemini Intelligence", layout="wide")
-st.title("🧠 URS Extraction")
+st.set_page_config(page_title="URS Requirement Analysis", layout="wide",
+                   initial_sidebar_state="expanded")
 
-# Semantic Matching Information
-with st.expander("ℹ️ About Semantic Matching (Meaning-Based)", expanded=False):
-    st.markdown("""
-    ### 🎯 Intelligent Meaning-Based Matching
-    
-    This system uses **semantic matching** to understand the **meaning** of requirements, not just word overlap.
-    
-    **Key Features:**
-    - ✅ **Finds true matches**: Different words, same meaning → MATCH
-      - Example: "Provide certificates" ↔ "Supply documentation" ✓
-    
-    - ❌ **Avoids false matches**: Same words, different meaning → NO MATCH
-      - Example: "Metallic materials" ↔ "Non-metallic materials" ✗
-      - Example: "System validation" ↔ "Validation system" ✗
-    
-    **How It Works:**
-    1. **Semantic Embeddings**: Converts text to meaning representations
-    2. **Similarity Calculation**: Measures how similar meanings are
-    3. **Semantic Validation**: Detects false positives (opposite meanings, context differences)
-    
-    **Matching Thresholds:**
-    - 🎯 Master Database: **0.75** (strict - authoritative source)
-    - 📄 DOCX Comments: **0.50** (moderate - same document context)
-    - 🗄️ Historical DB: **0.40** (lenient - cross-document matching)
-    
-    **Match Quality:**
-    - `0.90-1.00`: Excellent (nearly identical meaning)
-    - `0.75-0.89`: Good (same concept, different wording)
-    - `0.60-0.74`: Moderate (related concepts)
-    - `0.40-0.59`: Weak (some similarity)
-    
-    📖 See `docs/SEMANTIC_MATCHING_GUIDE.md` for detailed examples and technical info.
-    """)
+# --------------------------------------------------------------------------- #
+# Brand styling
+#
+# Glatt palette: red #E30613 as a signal colour used sparingly, black for text
+# and structure, white as the ground. Red is reserved for the rule under the
+# masthead, section markers, primary actions and the score column - never for
+# large fills, which is what the brand guidance asks for.
+# --------------------------------------------------------------------------- #
+st.markdown("""
+<style>
+  :root {
+    --brand-red:   #E30613;
+    --brand-black: #000000;
+    --ink:         #111111;
+    --ink-muted:   #5A5A5A;
+    --rule:        #E2E2E2;
+    --ground-alt:  #F7F7F7;
+  }
+
+  .block-container { padding-top: 2.4rem; max-width: 1500px; }
+
+  /* Masthead */
+  .app-masthead { border-bottom: 3px solid var(--brand-red); padding-bottom: .9rem; margin-bottom: 1.8rem; }
+  .app-masthead h1 {
+    font-size: 1.65rem; font-weight: 700; letter-spacing: .04em;
+    text-transform: uppercase; color: var(--brand-black); margin: 0; line-height: 1.2;
+  }
+  .app-masthead p { margin: .35rem 0 0; color: var(--ink-muted); font-size: .9rem; letter-spacing: .01em; }
+
+  /* Section headings: a short red rule instead of an icon */
+  h2, h3 { color: var(--brand-black) !important; font-weight: 600 !important; letter-spacing: .01em; }
+  h2 { font-size: 1.15rem !important; text-transform: uppercase; padding-left: .75rem;
+       border-left: 4px solid var(--brand-red); line-height: 1.35; }
+  h3 { font-size: 1rem !important; }
+
+  /* Metrics */
+  [data-testid="stMetric"] {
+    background: var(--ground-alt); border: 1px solid var(--rule);
+    border-top: 3px solid var(--brand-red); padding: .9rem 1rem; border-radius: 2px;
+  }
+  [data-testid="stMetricLabel"] { color: var(--ink-muted) !important; font-size: .74rem !important;
+    text-transform: uppercase; letter-spacing: .07em; }
+  [data-testid="stMetricValue"] { color: var(--brand-black) !important; font-weight: 700 !important; }
+
+  /* Actions */
+  .stButton > button, .stDownloadButton > button {
+    background: var(--brand-red); color: #fff; border: 0; border-radius: 2px;
+    font-weight: 600; letter-spacing: .03em; padding: .5rem 1.15rem;
+  }
+  .stButton > button:hover, .stDownloadButton > button:hover { background: #B90410; color: #fff; }
+
+  /* Tabs */
+  .stTabs [data-baseweb="tab-list"] { gap: 1.6rem; border-bottom: 1px solid var(--rule); }
+  .stTabs [data-baseweb="tab"] { font-weight: 600; letter-spacing: .03em; color: var(--ink-muted); }
+  .stTabs [aria-selected="true"] { color: var(--brand-black) !important;
+    border-bottom: 3px solid var(--brand-red) !important; }
+
+  /* Status messages: a coloured left rule, no filled banners */
+  [data-testid="stAlert"] { border-radius: 2px; border-left-width: 4px; }
+
+  /* Sidebar */
+  section[data-testid="stSidebar"] { background: var(--ground-alt); border-right: 1px solid var(--rule); }
+  section[data-testid="stSidebar"] h2 { font-size: .82rem !important; border-left-color: var(--brand-red); }
+
+  /* Tables */
+  [data-testid="stDataFrame"], [data-testid="stDataEditor"] { border: 1px solid var(--rule); border-radius: 2px; }
+
+  #MainMenu, footer { visibility: hidden; }
+</style>
+""", unsafe_allow_html=True)
+
+st.markdown("""
+<div class="app-masthead">
+  <h1>URS Requirement Analysis</h1>
+  <p>Extract requirements from specification documents and match them against approved responses.</p>
+</div>
+""", unsafe_allow_html=True)
 
 # ---------------- Initialize Vector Store (same as standalone script) ----------------
 @st.cache_resource
@@ -164,7 +206,7 @@ def init_vectorstore():
         # Use Gemini-specific PostgreSQL database (urs_gemini)
         return PostgresVectorStoreGemini()
     except Exception as e:
-        st.error(f"❌ Failed to initialize PostgreSQL Gemini connection: {e}")
+        st.error(f"Unable to reach the requirement library: {e}")
         st.stop()
 
 @st.cache_resource
@@ -174,13 +216,13 @@ def init_master_database():
         if MASTER_DB_AVAILABLE:
             from config import MASTER_DB_PATH
             if not MASTER_DB_PATH.exists():
-                st.warning(f"⚠️ Master database not found at {MASTER_DB_PATH}. "
+                st.warning(f"Master database not found at {MASTER_DB_PATH}. "
                            "Set MASTER_DB_PATH in .env to point at it.")
                 return None
             return MasterDatabase(str(MASTER_DB_PATH))
         return None
     except Exception as e:
-        st.warning(f"⚠️ Could not initialize master database: {e}")
+        st.warning(f"Could not initialize master database: {e}")
         return None
 
 vectorstore = init_vectorstore()
@@ -188,64 +230,59 @@ master_db = init_master_database()
 
 # Display database status
 with st.sidebar:
-    st.header("📊 Database Status")
-    
+    st.header("Status")
+
     # Master Database Status
     if master_db:
-        with st.expander("📋 Master Database (Excel)", expanded=True):
+        with st.expander("Master Database", expanded=True):
             stats = master_db.get_statistics()
             st.metric("Total Requirements", stats['total_requirements'])
             st.metric("With Responses", stats['requirements_with_responses'])
             st.metric("Without Responses", stats['requirements_without_responses'])
-            st.info("✅ Master DB will be checked first before historical DB")
+            st.info("Master DB will be checked first before historical DB")
     else:
-        st.warning("⚠️ Master Database not available")
-    
-    # Historical PostgreSQL Database Status
-    with st.expander("🗄️ Historical Database (PostgreSQL)", expanded=False):
+        st.warning("Master Database not available")
+
+    # Requirement Library Status
+    with st.expander("Requirement Library", expanded=False):
         try:
             docs = vectorstore.get_all_documents()
             if docs:
-                st.success(f"✅ Connected to PostgreSQL")
-                st.info(f"📚 {len(docs)} documents")
-                
+                st.success("Connected")
+                st.info(f" {len(docs)} documents")
+
                 total_reqs = sum(doc['requirement_count'] for doc in docs)
-                st.info(f"📝 {total_reqs} total requirements")
-                
+                st.info(f" {total_reqs} total requirements")
+
                 # Show document list
                 for doc in docs:
                     st.write(f"• **{doc['filename']}**: {doc['requirement_count']} reqs")
             else:
-                st.warning("⚠️ Database is empty")
+                st.warning("Database is empty")
         except Exception as e:
-            st.error(f"❌ Database error: {str(e)}")
+            st.error(f"Database error: {str(e)}")
 
 if not OCR_PROCESSOR_AVAILABLE:
-    st.error("❌ Unlimited-OCR processor not available")
+    st.error("Document processing is unavailable")
     st.stop()
 
-st.caption("⚙️ Extraction: **Unlimited-OCR** (local model — no API key required)")
 
 # ---------------- Document Processing Section ----------------
-st.header("📄 Document Processing")
+st.header("Process a Document")
 
 # Processing mode selection
 processing_mode = st.radio(
-    "Select Processing Mode:",
-    ["🔍 Extract + Match Requirements", "💾 Extract + Store Requirements", "💬 Extract Comments & Responses"],
+    "What would you like to do?",
+    ["Extract + Match Requirements", "Extract + Store Requirements", "Extract Comments & Responses"],
     help="Choose whether to match against existing data, store new requirements, or extract comments/responses"
 )
 
-# User comments
-user_comments = st.text_area(
-    "📝 Comments (Optional)",
-    placeholder="Add any comments about this document analysis...",
-    help="Optional comments that will be stored with the requirements"
-)
+# Comments field removed; comments come from the documents themselves.
+user_comments = None
 
 # Force reprocess option
 force_reprocess = st.checkbox(
-    "🔄 Force Reprocess",
+    "Force Reprocess",
     help="Reprocess document even if it already exists in database"
 )
 
@@ -253,59 +290,59 @@ force_reprocess = st.checkbox(
 uploaded_file = st.file_uploader(
     "Choose a document file",
     type=['docx', 'doc', 'pdf', 'xlsx', 'xls'],
-    help="Upload a DOCX, PDF, or Excel file for requirement extraction or comment analysis"
+    help="Upload a Word, PDF or spreadsheet document"
 )
 
 if uploaded_file is not None:
     # Auto-process when file is uploaded
     filename = uploaded_file.name
-    
+
     try:
         # Check if file already exists in database
         docs = vectorstore.get_all_documents()
         file_exists = any(doc['filename'] == filename for doc in docs)
-        
+
         # Determine processing strategy
         should_process = force_reprocess or not file_exists
-        
+
         if file_exists and not force_reprocess:
-            st.info(f"ℹ️ '{filename}' already exists in database. Using existing data for matching analysis...")
-            
+            st.info(f"ℹ '{filename}' already exists in database. Using existing data for matching analysis...")
+
             # Get existing requirements from database instead of re-extracting
-            with st.spinner(f"📊 Loading existing requirements for {filename}..."):
+            with st.spinner(f"Loading existing requirements for {filename}..."):
                 # Debug: Show what documents are in the database
-                st.write("🔍 **Debug: Documents in database:**")
+                st.write("**Debug: Documents in database:**")
                 for doc in docs:
                     st.write(f"- `{doc['filename']}` ({doc['requirement_count']} requirements)")
-                
+
                 # Use the proper method to get requirements by document name
                 file_requirements = vectorstore.search_requirements_by_document(filename)
-                
+
                 # Debug: Show search result
-                st.write(f"🔍 **Debug: Searching for:** `{filename}`")
-                st.write(f"🔍 **Debug: Found {len(file_requirements)} requirements**")
-                
+                st.write(f"**Debug: Searching for:** `{filename}`")
+                st.write(f"**Debug: Found {len(file_requirements)} requirements**")
+
                 if not file_requirements:
-                    st.error(f"❌ No requirements found in database for {filename}")
-                    
+                    st.error(f"No requirements found in database for {filename}")
+
                     # Try alternative search approaches
-                    st.write("🔍 **Trying alternative searches:**")
-                    
+                    st.write("**Trying alternative searches:**")
+
                     # Try partial name search
                     base_name = filename.replace('.docx', '').replace('.pdf', '').replace('.xlsx', '')
                     alt_requirements = vectorstore.search_requirements_by_document(base_name)
                     st.write(f"- Base name search (`{base_name}`): {len(alt_requirements)} results")
-                    
+
                     # Try searching with just the core part of the name
                     if 'GLATT' in filename:
                         glatt_requirements = vectorstore.search_requirements_by_document('GLATT')
                         st.write(f"- GLATT search: {len(glatt_requirements)} results")
                         if glatt_requirements:
                             file_requirements = glatt_requirements
-                    
+
                     if not file_requirements:
                         st.stop()
-                
+
                 # Convert to the format expected by rest of the code
                 requirements = []
                 for i, req in enumerate(file_requirements):
@@ -316,21 +353,21 @@ if uploaded_file is not None:
                         'priority': 'medium',   # Default priority for existing requirements
                         'confidence': 0.95      # Default confidence for existing requirements
                     })
-                
-                st.success(f"✅ Loaded {len(requirements)} existing requirements from database")
-        
+
+                st.success(f"Loaded {len(requirements)} existing requirements")
+
         else:
             # Process the document (new file or forced reprocessing)
-            with st.spinner(f"🧠 Processing {filename} with Unlimited-OCR..."):
+            with st.spinner(f"Processing {filename}..."):
                 # Step 1: Initialize the Unlimited-OCR processor
-                st.info("🧠 Initializing Unlimited-OCR processor...")
+                st.info("Preparing document processing...")
                 processor = build_processor_from_env()
-                st.success("✅ Unlimited-OCR processor initialized")
+                st.success("Ready")
 
                 # Step 2: Get text out of the document.
                 # PDFs and images go through the vision model; DOCX has a native
                 # text layer, so it is read directly.
-                st.info("📄 Extracting text from document...")
+                st.info("Extracting text from document...")
                 lower_name = filename.lower()
                 is_docx = lower_name.endswith('.docx')
                 is_legacy_doc = lower_name.endswith('.doc')
@@ -346,7 +383,7 @@ if uploaded_file is not None:
                     # Word 97-2003 binary format: python-docx cannot read it, so
                     # convert to .docx with Word first. Comments survive the trip.
                     import tempfile as _tempfile
-                    st.info("🔄 Legacy .doc detected — converting to .docx with Word...")
+                    st.info("Legacy .doc detected — converting to .docx with Word...")
                     uploaded_file.seek(0)
                     with _tempfile.NamedTemporaryFile(delete=False, suffix='.doc') as tmp:
                         tmp.write(uploaded_file.read())
@@ -356,9 +393,9 @@ if uploaded_file is not None:
                         full_text = extract_text_from_docx(converted)
                         with open(converted, 'rb') as fh:
                             converted_docx_bytes = fh.read()
-                        st.success("✅ Converted legacy .doc to .docx")
+                        st.success("Converted legacy .doc to .docx")
                     except Exception as conv_err:
-                        st.error(f"❌ Could not read legacy .doc file: {conv_err}")
+                        st.error(f"Could not read legacy .doc file: {conv_err}")
                         st.stop()
                     finally:
                         try:
@@ -374,7 +411,7 @@ if uploaded_file is not None:
                         tmp.write(uploaded_file.read())
                         tmp_path = tmp.name
                     try:
-                        st.info("🔍 Running Unlimited-OCR on the document pages...")
+                        st.info("Reading document pages...")
                         full_text = processor.parse_document(tmp_path)
                     finally:
                         try:
@@ -383,11 +420,11 @@ if uploaded_file is not None:
                             pass
 
                 if not full_text or len(full_text.strip()) < 100:
-                    st.error("❌ Failed to extract meaningful text from document")
+                    st.error("Failed to extract meaningful text from document")
                     st.error(f"Extracted text length: {len(full_text) if full_text else 0}")
                     st.stop()
 
-                st.success(f"✅ Extracted {len(full_text):,} characters from document")
+                st.success(f"Extracted {len(full_text):,} characters from document")
 
                 # Get file bytes for DOCX comment extraction. A legacy .doc uses
                 # the converted .docx, so its comments are read the same way.
@@ -396,35 +433,35 @@ if uploaded_file is not None:
                     file_bytes = uploaded_file.read()
                 else:
                     file_bytes = converted_docx_bytes
-                
+
                 # Step 3: Choose extraction type based on processing mode
                 # Initialize variables for broader scope
                 extraction_result = None
                 requirement_comment_pairs = []
-                
-                if processing_mode == "💬 Extract Comments & Responses":
-                    st.info("💬 Extracting comments and responses...")
-                    st.info("⏳ Analyzing document for comments, replies, and author information...")
-                    
+
+                if processing_mode == "Extract Comments & Responses":
+                    st.info("Extracting comments and responses...")
+                    st.info("Analyzing document for comments, replies, and author information...")
+
                     comments_data = processor.extract_comments_and_responses(
                         full_document_text=full_text,
                         document_name=filename,
                         file_bytes=file_bytes
                     )
-                    
+
                     if not comments_data:
-                        st.warning("⚠️ No comments or responses found in this document")
+                        st.warning("No comments or responses found in this document")
                         st.info("This might be a document without markup/comments, or the format may not be recognized")
                         st.stop()
-                    
-                    st.success(f"✅ Successfully extracted {len(comments_data)} requirements with comments!")
-                    
+
+                    st.success(f"Successfully extracted {len(comments_data)} requirements with comments!")
+
                     # Display comments analysis
-                    with st.expander("💬 Comments Analysis Summary", expanded=True):
+                    with st.expander("Comments Analysis Summary", expanded=True):
                         total_comments = sum(len(item.get('comments', [])) for item in comments_data)
                         authors = set()
                         comment_types = set()
-                        
+
                         for item in comments_data:
                             for comment in item.get('comments', []):
                                 if isinstance(comment, dict):
@@ -433,25 +470,25 @@ if uploaded_file is not None:
                                 else:
                                     authors.add('Unknown')
                                     comment_types.add('text')
-                        
+
                         col1, col2, col3 = st.columns(3)
                         with col1:
-                            st.metric("📝 Requirements with Comments", len(comments_data))
+                            st.metric("Requirements with Comments", len(comments_data))
                         with col2:
-                            st.metric("💬 Total Comments", total_comments)
+                            st.metric("Total Comments", total_comments)
                         with col3:
-                            st.metric("👥 Authors", len(authors))
-                        
-                        st.write("**👥 Authors found:**", ", ".join(sorted(authors)))
-                        st.write("**📋 Comment types:**", ", ".join(sorted(comment_types)))
-                    
+                            st.metric("Authors", len(authors))
+
+                        st.write("** Authors found:**", ", ".join(sorted(authors)))
+                        st.write("** Comment types:**", ", ".join(sorted(comment_types)))
+
                     # Display detailed comments
-                    st.subheader("💬 Requirements with Comments")
+                    st.subheader("Requirements with Comments")
                     for i, item in enumerate(comments_data):
-                        with st.expander(f"📄 Requirement {i+1}: {item.get('requirement_text', '')[:100]}...", expanded=i < 3):
+                        with st.expander(f"Requirement {i+1}: {item.get('requirement_text', '')[:100]}...", expanded=i < 3):
                             st.write("**Original Requirement:**")
                             st.write(item.get('requirement_text', ''))
-                            
+
                             st.write("**Comments & Responses:**")
                             for j, comment in enumerate(item.get('comments', [])):
                                 if isinstance(comment, dict):
@@ -460,17 +497,17 @@ if uploaded_file is not None:
                                 elif isinstance(comment, str):
                                     st.write(f"**{j+1}. [text] Unknown:**")
                                     st.write(f"_{comment}_")
-                            
+
                             if item.get('page_reference'):
                                 st.caption(f"Page: {item.get('page_reference')}")
-                    
+
                     # Store in database with enhanced format
-                    if st.button("💾 Save Comments to Database"):
+                    if st.button("Save Comments to Database"):
                         with st.spinner("Saving comments to database..."):
                             # Extract requirements and comments for PostgresVectorStoreGemini
                             requirement_texts = [item.get('requirement_text', '') for item in comments_data]
                             comments_metadata = []
-                            
+
                             for item in comments_data:
                                 for comment in item.get('comments', []):
                                     if isinstance(comment, dict):
@@ -480,61 +517,61 @@ if uploaded_file is not None:
                                             'type': comment.get('comment_type', 'response'),
                                         'associated_requirement': item.get('requirement_text', '')
                                     })
-                            
+
                             try:
                                 success = vectorstore.add_requirements(
                                     requirements=requirement_texts,
                                     document_name=filename,
                                     comments=str(comments_metadata) if comments_metadata else None
                                 )
-                                
+
                                 if success:
-                                    st.success(f"✅ Successfully saved {len(requirement_texts)} commented requirements to database!")
+                                    st.success(f"Successfully saved {len(requirement_texts)} commented requirements to database!")
                                 else:
-                                    st.error("❌ Failed to save commented requirements")
-                                    
+                                    st.error("Failed to save commented requirements")
+
                             except Exception as e:
-                                st.error(f"❌ Error saving comments: {str(e)}")
-                                st.warning(f"⚠️ Failed to save requirements: {str(e)[:100]}")
-                    
+                                st.error(f"Error saving comments: {str(e)}")
+                                st.warning(f"Failed to save requirements: {str(e)[:100]}")
+
                     st.stop()  # Exit early for comment mode
-                
+
                 else:
                     # Comprehensive requirement + comment extraction
-                    st.info("🔍 Performing comprehensive requirement & comment extraction...")
-                    st.info("⏳ Analyzing for both requirements and associated comments...")
-                    
+                    st.info("Performing comprehensive requirement & comment extraction...")
+                    st.info("Analyzing for both requirements and associated comments...")
+
                     # Use the new comprehensive extraction method
                     extraction_result = processor.extract_requirements_with_comments_holistically(
                         full_document_text=full_text,
                         document_name=filename,
                         file_bytes=file_bytes
                     )
-                    
+
                     requirements = extraction_result.get('requirements', [])
                     requirement_comment_pairs = extraction_result.get('requirement_comment_pairs', [])
                     total_comments = extraction_result.get('total_comments', 0)
-                    
+
                     if not requirements:
-                        st.error("❌ No requirements extracted through comprehensive analysis")
+                        st.error("No requirements extracted through comprehensive analysis")
                         st.stop()
-                    
+
                     # Show extraction results
-                    st.success(f"✅ Successfully extracted {len(requirements)} requirements!")
+                    st.success(f"Successfully extracted {len(requirements)} requirements!")
                     if total_comments > 0:
-                        st.success(f"💬 Found {total_comments} associated comments with precise requirement pairing!")
-                        
+                        st.success(f"Found {total_comments} associated comments with precise requirement pairing!")
+
                         # Display comment pairing summary
-                        with st.expander("💬 Requirement-Comment Pairing Summary", expanded=True):
+                        with st.expander("Requirement-Comment Pairing Summary", expanded=True):
                             if requirement_comment_pairs:
                                 paired_reqs = [pair for pair in requirement_comment_pairs if pair.get('comments')]
                                 unpaired_reqs = [pair for pair in requirement_comment_pairs if not pair.get('comments')]
-                                
+
                                 col1, col2 = st.columns(2)
                                 with col1:
-                                    st.write(f"**📝 Requirements with Comments:** {len(paired_reqs)}")
-                                    st.write(f"**📄 Requirements without Comments:** {len(unpaired_reqs)}")
-                                
+                                    st.write(f"** Requirements with Comments:** {len(paired_reqs)}")
+                                    st.write(f"** Requirements without Comments:** {len(unpaired_reqs)}")
+
                                 with col2:
                                     # Collect all authors and comment types from paired requirements
                                     authors = set()
@@ -548,80 +585,80 @@ if uploaded_file is not None:
                                             elif isinstance(comment, str):
                                                 authors.add('Unknown')
                                                 comment_types.add('text')
-                                    
-                                    st.write("**👥 Comment Authors:**")
+
+                                    st.write("** Comment Authors:**")
                                     for author in sorted(authors):
                                         st.write(f"• {author}")
                                     st.write("**� Comment Types:**")
                                     for ctype in sorted(comment_types):
                                         st.write(f"• {ctype}")
-                                        
+
                                 # Show sample pairings
                                 if paired_reqs:
                                     st.write("**� Sample Requirement-Comment Pairings:**")
                                     for i, pair in enumerate(paired_reqs[:3]):  # Show first 3 pairs
                                         req_text = pair['requirement'].get('text', '')[:100] + "..."
                                         comment_count = len(pair.get('comments', []))
-                                        st.write(f"• **Req {i+1}:** {req_text} → **{comment_count} comments**")
+                                        st.write(f"• **Req {i+1}:** {req_text}  **{comment_count} comments**")
                     else:
-                        st.info("ℹ️ No comments found associated with requirements")
-        
+                        st.info("ℹ No comments found associated with requirements")
+
         # Step 4: Display analysis summary for all cases
-        with st.expander("📊 Extraction Summary", expanded=True):
+        with st.expander("Extraction Summary", expanded=True):
             categories = {}
             priorities = {}
-            
+
             for req in requirements:
                 cat = req.get('category', 'unknown')
                 pri = req.get('priority', 'unknown')
                 categories[cat] = categories.get(cat, 0) + 1
                 priorities[pri] = priorities.get(pri, 0) + 1
-            
+
             col1, col2 = st.columns(2)
-            
+
             with col1:
-                st.write("**📂 By Category:**")
+                st.write("** By Category:**")
                 for cat, count in sorted(categories.items()):
                     st.write(f"• {cat}: {count}")
-            
+
             with col2:
-                st.write("**⚡ By Priority:**")
+                st.write("** By Priority:**")
                 for pri, count in sorted(priorities.items()):
                     st.write(f"• {pri}: {count}")
-        
+
         # Step 5: Save to database only if needed
         if should_process:
-            st.info("💾 Saving to PostgreSQL Gemini database...")
-            
+            st.info("Saving...")
+
             try:
                 # requirement_comment_pairs is already available from broader scope
                 # extraction_result is also available from broader scope
-                
+
                 # Debug: Show what we're about to save
-                st.write(f"🔍 **Debug: Saving document as:** `{filename}`")
-                st.write(f"🔍 **Debug: Saving {len(requirements)} requirements**")
-                st.write(f"🔍 **Debug: Available requirement-comment pairs:** {len(requirement_comment_pairs)}")
-                st.write(f"🔍 **Debug: Extraction result available:** {extraction_result is not None}")
-                
+                st.write(f"**Saving document as:** `{filename}`")
+                st.write(f"**Saving {len(requirements)} requirements**")
+                st.write(f"**Debug: Available requirement-comment pairs:** {len(requirement_comment_pairs)}")
+                st.write(f"**Debug: Extraction result available:** {extraction_result is not None}")
+
                 if requirement_comment_pairs and len(requirement_comment_pairs) > 0:
                     # Use new method with individual comment assignment
-                    st.success("✅ Using NEW precise requirement-comment pairing method!")
-                    st.info("💬 This will save each requirement with its specific comments...")
+                    st.success("Using NEW precise requirement-comment pairing method!")
+                    st.info("This will save each requirement with its specific comments...")
                     success = vectorstore.add_requirements_with_individual_comments(
                         requirement_comment_pairs=requirement_comment_pairs,
                         document_name=filename
                     )
-                    
+
                     # Show pairing statistics
                     paired_count = sum(1 for pair in requirement_comment_pairs if pair.get('comments'))
                     st.write(f"� **Pairing Stats:** {paired_count}/{len(requirement_comment_pairs)} requirements have associated comments")
-                    
+
                 else:
                     # Fallback to old method for compatibility
-                    st.warning("⚠️ Falling back to OLD standard requirement saving (all comments assigned to all requirements)...")
-                    st.info("📝 Using legacy method - comments will not be individually paired...")
+                    st.warning("Falling back to OLD standard requirement saving (all comments assigned to all requirements)...")
+                    st.info("Using legacy method - comments will not be individually paired...")
                     requirement_texts = [req['text'] for req in requirements]
-                    
+
                     # Prepare comments metadata - extract from new structure if available
                     comments_metadata = []
                     if requirement_comment_pairs:
@@ -633,89 +670,89 @@ if uploaded_file is not None:
                             comments_metadata = all_comments
                     elif user_comments:
                         comments_metadata = [{'text': user_comments, 'author': 'User', 'type': 'general'}]
-                    
+
                     success = vectorstore.add_requirements(
                         requirements=requirement_texts,
                         document_name=filename,
                         comments=str(comments_metadata) if comments_metadata else user_comments
                     )
-                
+
                 if success:
                     stats = getattr(vectorstore, 'last_add_stats', None) or {}
                     added = stats.get('added', len(requirements))
                     skipped = stats.get('skipped', 0)
 
                     if skipped and added:
-                        st.success(f"✅ Saved {added} new requirements "
+                        st.success(f"Saved {added} new requirements "
                                    f"({skipped} already in the database, skipped)")
                     elif skipped and not added:
-                        st.info(f"ℹ️ Nothing new to save — all {skipped} requirements "
+                        st.info(f"ℹ Nothing new to save — all {skipped} requirements "
                                 f"are already stored for this document")
                     else:
-                        st.success(f"✅ Successfully saved {added} requirements to database!")
+                        st.success(f"Successfully saved {added} requirements to database!")
 
                     # Debug: Verify what was actually saved
-                    st.write("🔍 **Debug: Verifying save by searching...**")
+                    st.write("**Verifying save...**")
                     verify_reqs = vectorstore.search_requirements_by_document(filename)
                     st.write(f"- Found {len(verify_reqs)} requirements after save")
                 else:
-                    st.error("❌ Failed to save requirements to database")
-                    
+                    st.error("Failed to save requirements to database")
+
             except Exception as e:
-                st.error(f"❌ Error saving to database: {str(e)}")
-                st.warning(f"⚠️ Failed to save requirements: {str(e)[:100]}")
+                st.error(f"Error saving to database: {str(e)}")
+                st.warning(f"Failed to save requirements: {str(e)[:100]}")
         else:
-            st.info("💾 Skipping database save (file already exists)")
-        
+            st.info("Skipping database save (file already exists)")
+
         # Step 6: SHOW MATCHING TABLE (ALWAYS FOR EXTRACT+MATCH MODE)
-        if processing_mode == "🔍 Extract + Match Requirements":
+        if processing_mode == "Extract + Match Requirements":
             st.divider()
-            st.subheader("📊 Requirement Matching with Historical Data")
-            
-            with st.spinner("🔍 Comparing new requirements with Master Database and Historical data..."):
+            st.subheader("Requirement Matching with Historical Data")
+
+            with st.spinner("Comparing new requirements with Master Database and Historical data..."):
                 # LAYER 1: Check Master Database first (Excel)
                 master_db_matches = {}
                 if master_db:
-                    st.info("🔍 **Layer 1:** Checking Master Database (Excel)...")
+                    st.info("**Layer 1:** Checking Master Database...")
                     for req in requirements:
                         # Use threshold 0.75 for Master DB - stricter for authoritative source
                         # Ensures high-confidence semantic matches only
                         match = master_db.search_requirement(req['text'], threshold=MASTER_DB_THRESHOLD)
                         if match:
                             master_db_matches[req['text']] = match
-                    
+
                     if master_db_matches:
-                        st.success(f"✅ Found {len(master_db_matches)} matches in Master Database!")
+                        st.success(f"Found {len(master_db_matches)} matches in Master Database!")
                     else:
-                        st.info("ℹ️ No matches found in Master Database")
-                
-                # LAYER 2: Check Historical PostgreSQL Database
-                st.info("🔍 **Layer 2:** Checking Historical PostgreSQL Database...")
-                
+                        st.info("ℹ No matches found in Master Database")
+
+                # LAYER 2: Check Requirement Library
+                st.info("**Layer 2:** Checking Requirement Library...")
+
                 # Get ALL requirements from database for comparison
                 all_requirements = vectorstore.get_all_requirements()
-                
+
                 # Filter out the current file's requirements for historical comparison
                 historical_requirements = [
-                    req for req in all_requirements 
+                    req for req in all_requirements
                     if req.get('document_name', '') != filename
                 ]
-                
+
                 st.info(f"Found {len(historical_requirements)} historical requirements from other documents for comparison")
-                
+
                 # Create matching table data
                 matching_data = []
-                
+
                 # Search each new requirement against both databases
                 for req_idx, req in enumerate(requirements):
                     try:
                         req_text = req['text']
-                        
+
                         # Layer 1 wins outright: the master database is the
                         # authoritative source of agreed responses.
                         if req_text in master_db_matches:
                             master_match = master_db_matches[req_text]
-                            
+
                             matching_data.append({
                                 'New Requirement': req_text,
                                 'Category': req.get('category', 'Unknown'),
@@ -734,7 +771,7 @@ if uploaded_file is not None:
                             # requirement, putting it in two tables at once and
                             # double-counting the totals.
                             continue
-                        
+
                         # Layer 2: only requirements the master database did not
                         # answer reach the historical search.
                         # Exclude this document in SQL. Doing it here rather than on
@@ -746,18 +783,18 @@ if uploaded_file is not None:
                             threshold=POSTGRES_SEARCH_THRESHOLD,
                             exclude_document=filename
                         )
-                        
+
                         # DEBUG: Log search results
                         if search_results:
-                            print(f"\n🔍 PostgreSQL search for: {req_text[:60]}...")
-                            print(f"   Found {len(search_results)} results")
+                            print(f"\n PostgreSQL search for: {req_text[:60]}...")
+                            print(f"Found {len(search_results)} results")
                             for i, res in enumerate(search_results, 1):
                                 print(f"   {i}. Score: {res.get('similarity_score', 0):.3f}, Doc: {res.get('document_name', 'Unknown')}, Match: {res.get('requirement', '')[:50]}...")
-                        
+
                         # Find the best match from a different document
                         best_match = None
                         best_score = 0
-                        
+
                         if search_results:
                             # Same-document rows are already excluded in SQL.
                             for result in search_results:
@@ -769,26 +806,26 @@ if uploaded_file is not None:
                             if best_match:
                                 print(f"   [OK] Best match: {best_score:.3f} from '{best_match.get('document_name', '')}'")
                         else:
-                            print(f"   [--] No search results returned from PostgreSQL")
-                        
+                            print(f"   [--] No candidates returned")
+
                         if best_match and best_score >= POSTGRES_SEARCH_THRESHOLD:
                             # Check if the matched requirement has comments
                             matched_comments = ""
-                            
+
                             # Get the full requirement data to check for comments
                             full_matched_req = None
                             for hist_req in historical_requirements:
                                 if hist_req['requirement'] == best_match['requirement']:
                                     full_matched_req = hist_req
                                     break
-                            
+
                             if full_matched_req:
                                 comments_data = full_matched_req.get('comments')
                                 if comments_data:
                                     try:
                                         # Parse comments properly using the extract_clean_comments function
                                         clean_comments = extract_clean_comments(comments_data)
-                                        
+
                                         if clean_comments:
                                             # Format comments nicely with full text (not truncated)
                                             comment_texts = []
@@ -798,17 +835,17 @@ if uploaded_file is not None:
                                                 if text:
                                                     # Show full comment text, not truncated
                                                     comment_texts.append(f"[{author}] {text}")
-                                            
+
                                             matched_comments = " | ".join(comment_texts)
 
-                                            
+
                                             if len(clean_comments) > 3:
                                                 matched_comments += f" ... (+{len(clean_comments) - 3} more)"
                                         else:
                                             matched_comments = "No comments"
                                     except Exception as e:
                                         matched_comments = f"Error parsing: {str(e)[:50]}"
-                            
+
                             matching_data.append({
                                 'New Requirement': req_text,
                                 'Category': req.get('category', 'Unknown'),
@@ -817,9 +854,9 @@ if uploaded_file is not None:
                                 'Match Source': best_match.get('document_name', 'Unknown'),
                                 'Historical Comments': matched_comments or 'No comments',
                                 'Similarity Score': f"{best_score:.2f}",
-                                'Has Match': 'Yes - PostgreSQL',
+                                'Has Match': 'Yes - Library',
                                 'Match Type': 'semantic'
-                            })  
+                            })
                         else:
                             # No match found in either database
                             matching_data.append({
@@ -833,7 +870,7 @@ if uploaded_file is not None:
                                 'Has Match': 'No',
                                 'Match Type': '-'
                             })
-                        
+
                     except Exception as e:
                         # Add error entry
                         matching_data.append({
@@ -845,50 +882,50 @@ if uploaded_file is not None:
                             'Similarity Score': '0.00',
                             'Has Match': 'Error'
                         })
-            
+
             # Display the matching table - Split into 3 tables
             if matching_data:
                 import pandas as pd
-                
+
                 # Separate data into three categories
                 deviation_list_data = [x for x in matching_data if x.get('Has Match', '').startswith('Yes - Master DB')]
-                historical_matches_data = [x for x in matching_data if x.get('Has Match', '') == 'Yes - PostgreSQL' and float(x.get('Similarity Score', '0.0')) >= HISTORICAL_MATCH_THRESHOLD]
-                no_match_data = [x for x in matching_data if x.get('Has Match', '') == 'No' or (x.get('Has Match', '') == 'Yes - PostgreSQL' and float(x.get('Similarity Score', '0.0')) < HISTORICAL_MATCH_THRESHOLD)]
-                
+                historical_matches_data = [x for x in matching_data if x.get('Has Match', '') == 'Yes - Library' and float(x.get('Similarity Score', '0.0')) >= HISTORICAL_MATCH_THRESHOLD]
+                no_match_data = [x for x in matching_data if x.get('Has Match', '') == 'No' or (x.get('Has Match', '') == 'Yes - Library' and float(x.get('Similarity Score', '0.0')) < HISTORICAL_MATCH_THRESHOLD)]
+
                 # Count requirements, not table rows. Each requirement produces
                 # exactly one row now that the layers partition, but counting
                 # the source list keeps this honest either way.
                 total_requirements = len(requirements)
                 _hist_pct = int(round(HISTORICAL_MATCH_THRESHOLD * 100))
-                
+
                 # Display summary
                 col1, col2, col3, col4 = st.columns(4)
                 with col1:
-                    st.metric("📝 Total New Requirements", total_requirements)
+                    st.metric("Total New Requirements", total_requirements)
                 with col2:
-                    st.metric("📋 Deviation List Matches", len(deviation_list_data), help="Matched from Excel Master Database")
+                    st.metric("Deviation List Matches", len(deviation_list_data), help="Matched from the Master Database")
                 with col3:
-                    st.metric(f"🗄️ Historical Matches (≥{_hist_pct}%)", len(historical_matches_data), help=f"PostgreSQL matches with similarity ≥ {HISTORICAL_MATCH_THRESHOLD}")
+                    st.metric(f"Historical Matches (≥{_hist_pct}%)", len(historical_matches_data), help=f"Library matches with similarity ≥ {HISTORICAL_MATCH_THRESHOLD}")
                 with col4:
-                    st.metric("❌ No Match / Low Similarity", len(no_match_data), help=f"No match, or best match below {HISTORICAL_MATCH_THRESHOLD}")
-                
-                st.subheader("📊 Multi-Layer Requirement Matching Results")
-                st.caption(f"✅ Results split into 3 tables: Deviation List (Master DB), Historical Matches (≥{_hist_pct}%), and No Match / Low Similarity (<{_hist_pct}%). Each requirement appears in exactly one table.")
-                
+                    st.metric("No Match / Low Similarity", len(no_match_data), help=f"No match, or best match below {HISTORICAL_MATCH_THRESHOLD}")
+
+                st.subheader("Multi-Layer Requirement Matching Results")
+                st.caption(f"Results split into 3 tables: Deviation List (Master DB), Historical Matches (≥{_hist_pct}%), and No Match / Low Similarity (<{_hist_pct}%). Each requirement appears in exactly one table.")
+
                 # === TABLE 1: Deviation List (Master Database Matches) ===
                 if deviation_list_data:
                     st.markdown("---")
-                    st.subheader("📋 Table 1: Deviation List (Master Database Matches)")
-                    st.caption(f"✅ {len(deviation_list_data)} requirements matched from Excel Master Database")
-                    
+                    st.subheader("Table 1: Deviation List (Master Database Matches)")
+                    st.caption(f" {len(deviation_list_data)} requirements matched from the Master Database")
+
                     deviation_df = pd.DataFrame(deviation_list_data)
                     deviation_df['Deviations'] = deviation_df['Historical Comments']
-                    
-                    column_order = ['New Requirement', 'Category', 'Priority', 'Deviations', 
+
+                    column_order = ['New Requirement', 'Category', 'Priority', 'Deviations',
                                   'Similarity Score', 'Matched Requirement', 'Match Source']
                     column_order = [col for col in column_order if col in deviation_df.columns]
                     deviation_df = deviation_df[column_order]
-                    
+
                     edited_deviation_df = st.data_editor(
                         deviation_df,
                         width='stretch',
@@ -898,39 +935,39 @@ if uploaded_file is not None:
                             "New Requirement": st.column_config.TextColumn("New Requirement", width="large"),
                             "Matched Requirement": st.column_config.TextColumn("Matched Requirement", width="large")
                         },
-                        disabled=['New Requirement', 'Category', 'Priority', 'Similarity Score', 
+                        disabled=['New Requirement', 'Category', 'Priority', 'Similarity Score',
                                 'Matched Requirement', 'Match Source'],
                         key="deviation_table",
                         row_height=90
                     )
-                    
+
                     # Export button for Deviation List
                     csv_deviation = edited_deviation_df.to_csv(index=False).encode('utf-8')
                     st.download_button(
-                        label="📥 Download Deviation List as CSV",
+                        label="Download Deviation List as CSV",
                         data=csv_deviation,
                         file_name=f"deviation_list_{filename.replace('.docx', '')}.csv",
                         mime="text/csv",
                         key="download_deviation"
                     )
                 else:
-                    st.info("ℹ️ No matches found in Master Database")
-                
-                # === TABLE 2: Historical Matches (PostgreSQL, above threshold) ===
+                    st.info("ℹ No matches found in Master Database")
+
+                # === TABLE 2: Historical Matches (, above threshold) ===
                 if historical_matches_data:
                     st.markdown("---")
-                    st.subheader(f"🗄️ Table 2: Historical Matches (Similarity ≥ {_hist_pct}%)")
-                    st.caption(f"✅ {len(historical_matches_data)} requirements matched from PostgreSQL with high similarity")
-                    
+                    st.subheader(f"Table 2: Historical Matches (Similarity ≥ {_hist_pct}%)")
+                    st.caption(f" {len(historical_matches_data)} requirements matched from the requirement library")
+
                     historical_df = pd.DataFrame(historical_matches_data)
                     historical_df['Deviations'] = ''  # Empty for user input
-                    
+
                     column_order = ['New Requirement', 'Category', 'Priority', 'Deviations',
                                   'Similarity Score', 'Matched Requirement', 'Match Source',
                                   'Historical Comments']
                     column_order = [col for col in column_order if col in historical_df.columns]
                     historical_df = historical_df[column_order]
-                    
+
                     edited_historical_df = st.data_editor(
                         historical_df,
                         width='stretch',
@@ -941,33 +978,33 @@ if uploaded_file is not None:
                             "Matched Requirement": st.column_config.TextColumn("Matched Requirement", width="large"),
                             "Historical Comments": st.column_config.TextColumn("Historical Comments & Responses", width="large")
                         },
-                        disabled=['New Requirement', 'Category', 'Priority', 'Similarity Score', 
+                        disabled=['New Requirement', 'Category', 'Priority', 'Similarity Score',
                                 'Matched Requirement', 'Match Source', 'Historical Comments'],
                         key="historical_table",
                         row_height=90
                     )
-                    
+
                     # Export button for Historical Matches
                     csv_historical = edited_historical_df.to_csv(index=False).encode('utf-8')
                     st.download_button(
-                        label="📥 Download Historical Matches as CSV",
+                        label="Download Historical Matches as CSV",
                         data=csv_historical,
                         file_name=f"historical_matches_{filename.replace('.docx', '')}.csv",
                         mime="text/csv",
                         key="download_historical"
                     )
                 else:
-                    st.info("ℹ️ No high-similarity matches found in PostgreSQL")
-                
+                    st.info("No matches found in the requirement library")
+
                 # === TABLE 3: No Match, or a match too weak to trust ===
                 if no_match_data:
                     st.markdown("---")
-                    st.subheader(f"❌ Table 3: No Match / Low Similarity (< {_hist_pct}%)")
+                    st.subheader(f"Table 3: No Match / Low Similarity (< {_hist_pct}%)")
                     st.caption(
-                        f"⚠️ {len(no_match_data)} requirements with no usable match - "
+                        f" {len(no_match_data)} requirements with no usable match - "
                         f"nothing reached {_hist_pct}%, so a response needs writing from "
                         f"scratch. No matched requirement is shown because none was accepted.")
-                    
+
                     no_match_df = pd.DataFrame(no_match_data)
                     no_match_df['Deviations'] = ''  # Empty for user input
 
@@ -979,13 +1016,13 @@ if uploaded_file is not None:
                     column_order = ['New Requirement', 'Category', 'Priority', 'Deviations']
                     column_order = [col for col in column_order if col in no_match_df.columns]
                     no_match_df = no_match_df[column_order]
-                    
+
                     edited_no_match_df = st.data_editor(
                         no_match_df,
                         width='stretch',
                         hide_index=True,
                         column_config={
-                            "Deviations": st.column_config.TextColumn("Deviations / Response (Manual Input Required)", 
+                            "Deviations": st.column_config.TextColumn("Deviations / Response (Manual Input Required)",
                                                                      max_chars=1000, width="large"),
                             "New Requirement": st.column_config.TextColumn("New Requirement", width="large")
                         },
@@ -993,23 +1030,23 @@ if uploaded_file is not None:
                         key="no_match_table",
                         row_height=90
                     )
-                    
+
                     # Export button for No Match
                     csv_no_match = edited_no_match_df.to_csv(index=False).encode('utf-8')
                     st.download_button(
-                        label="📥 Download No Match List as CSV",
+                        label="Download No Match List as CSV",
                         data=csv_no_match,
                         file_name=f"no_match_list_{filename.replace('.docx', '')}.csv",
                         mime="text/csv",
                         key="download_no_match"
                     )
                 else:
-                    st.success("✅ All requirements have high-confidence matches!")
-                
+                    st.success("All requirements have high-confidence matches!")
+
                 # Export all combined
                 st.markdown("---")
-                st.subheader("📦 Export All Results")
-                
+                st.subheader("Export All Results")
+
                 # Combine all for full export
                 all_data = deviation_list_data + historical_matches_data + no_match_data
                 all_df = pd.DataFrame(all_data)
@@ -1018,45 +1055,45 @@ if uploaded_file is not None:
                         lambda row: row.get('Historical Comments', '') if row.get('Has Match', '').startswith('Yes - Master DB') else '',
                         axis=1
                     )
-                
+
                 csv_all = all_df.to_csv(index=False).encode('utf-8')
                 st.download_button(
-                    label="📥 Download All Results as CSV",
+                    label="Download All Results as CSV",
                     data=csv_all,
                     file_name=f"all_matching_results_{filename.replace('.docx', '')}.csv",
                     mime="text/csv",
                     help="Download all three tables combined"
                 )
-            
-            st.success("🎯 Multi-layer historical matching analysis complete!")
-        
+
+            st.success("Multi-layer historical matching analysis complete!")
+
         else:
-            st.success("💾 Requirements extracted and stored successfully!")
-        
+            st.success("Requirements extracted and stored successfully!")
+
         # Display sample requirements
-        with st.expander("📝 Sample Extracted Requirements", expanded=False):
+        with st.expander("Sample Extracted Requirements", expanded=False):
             for i, req in enumerate(requirements[:5]):  # Show first 5
                 st.write(f"**{i+1}.** {req['text']}")
                 st.caption(f"Category: {req.get('category', 'N/A')} | Priority: {req.get('priority', 'N/A')} | Confidence: {req.get('confidence', 'N/A')}")
-            
+
             if len(requirements) > 5:
                 st.caption(f"... and {len(requirements) - 5} more requirements")
-        
-        st.success("🎉 Document processing complete!")
-        
+
+        st.success("Document processing complete!")
+
         # Note: Removed automatic refresh to prevent endless loop
-        
+
     except Exception as e:
-        st.error(f"❌ Error during document processing: {str(e)}")
+        st.error(f"Error during document processing: {str(e)}")
         st.exception(e)
 
-# ---------------- Database Management ----------------
-st.header("🗄️ Database Management")
+# ---------------- Library Management ----------------
+st.header("Library Management")
 
 col1, col2, col3 = st.columns(3)
 
 with col1:
-    if st.button("📊 Show All Documents"):
+    if st.button("Show All Documents"):
         docs = vectorstore.get_all_documents()
         if docs:
             st.write("**Documents in database:**")
@@ -1066,7 +1103,7 @@ with col1:
             st.info("No documents in database")
 
 with col2:
-    if st.button("🗑️ Clear Database"):
+    if st.button("Clear Database"):
         if st.session_state.get('confirm_clear'):
             vectorstore.clear_database()
             st.success("Database cleared!")
@@ -1074,14 +1111,14 @@ with col2:
             st.rerun()
         else:
             st.session_state.confirm_clear = True
-            st.warning("⚠️ Click again to confirm database clearing")
+            st.warning("Click again to confirm database clearing")
 
 with col3:
-    if st.button("🔄 Refresh Stats"):
+    if st.button("Refresh Stats"):
         st.rerun()
 
-# ---------------- Requirements & Comments Viewer Section ----------------
-st.header("🔍 Requirements & Comments Viewer")
+# ---------------- Browse Requirements ----------------
+st.header("Browse Requirements")
 st.markdown("View requirements from existing documents with their associated comments and authors")
 
 # Document selection for viewing
@@ -1090,49 +1127,49 @@ if docs:
     # Create document selection
     doc_options = ["Select a document..."] + [doc['filename'] for doc in docs]
     selected_doc = st.selectbox(
-        "📄 Select Document to View:",
+        "Select Document to View:",
         doc_options,
         key="doc_viewer_select"
     )
-    
+
     if selected_doc and selected_doc != "Select a document...":
         with st.spinner("Loading requirements and comments..."):
             requirements = vectorstore.search_requirements_by_document(selected_doc)
-            
+
         if requirements:
-            st.success(f"✅ Found {len(requirements)} requirements in {selected_doc}")
-            
+            st.success(f"Found {len(requirements)} requirements in {selected_doc}")
+
             # Filter and display options
             col1, col2, col3 = st.columns(3)
-            
+
             with col1:
-                show_comments_only = st.checkbox("💬 Show only requirements with comments", key="filter_comments")
-            
+                show_comments_only = st.checkbox("Show only requirements with comments", key="filter_comments")
+
             with col2:
-                show_authors = st.checkbox("👥 Show comment authors", value=True, key="show_authors")
-                
+                show_authors = st.checkbox("Show comment authors", value=True, key="show_authors")
+
             with col3:
-                max_display = st.selectbox("📊 Show", [10, 25, 50, 100, "All"], index=1, key="max_display")
-            
+                max_display = st.selectbox("Show", [10, 25, 50, 100, "All"], index=1, key="max_display")
+
             # Filter requirements based on options
             filtered_reqs = requirements
             if show_comments_only:
                 filtered_reqs = [req for req in requirements if req.get('comments')]
-            
+
             # Limit display count
             if max_display != "All":
                 filtered_reqs = filtered_reqs[:max_display]
-            
-            st.info(f"📋 Displaying {len(filtered_reqs)} of {len(requirements)} requirements")
-            
+
+            st.info(f"Displaying {len(filtered_reqs)} of {len(requirements)} requirements")
+
             # Display requirements with comments
             for i, req in enumerate(filtered_reqs, 1):
-                with st.expander(f"📝 Requirement {i}: {req.get('requirement', '')[:100]}{'...' if len(req.get('requirement', '')) > 100 else ''}", expanded=False):
-                    
+                with st.expander(f"Requirement {i}: {req.get('requirement', '')[:100]}{'...' if len(req.get('requirement', '')) > 100 else ''}", expanded=False):
+
                     # Display requirement text
-                    st.markdown("**🎯 Requirement:**")
+                    st.markdown("** Requirement:**")
                     st.write(req.get('requirement', 'No requirement text'))
-                    
+
                     # Display metadata if available
                     metadata = req.get('metadata', {})
                     if metadata:
@@ -1146,51 +1183,51 @@ if docs:
                         with col3:
                             if metadata.get('confidence'):
                                 st.write(f"**Confidence:** {metadata.get('confidence')}")
-                    
+
                     # Display comments if available
                     comments_data = req.get('comments')
                     if comments_data:
                         # Use the helper function to extract clean comments
                         clean_comments = extract_clean_comments(comments_data)
-                        
+
                         if clean_comments:
-                            st.markdown("**💬 Associated Comments:**")
-                            st.write(f"📊 **{len(clean_comments)} comment(s)** found")
-                            
+                            st.markdown("** Associated Comments:**")
+                            st.write(f"**{len(clean_comments)} comment(s)** found")
+
                             for j, comment in enumerate(clean_comments, 1):
                                 with st.container():
                                     # Comment details in columns
                                     comment_col1, comment_col2 = st.columns([4, 2])
-                                    
+
                                     with comment_col1:
-                                        st.markdown(f"**💭 Comment {j}:**")
+                                        st.markdown(f"** Comment {j}:**")
                                         # Display the clean comment text
                                         comment_text = comment.get('text', 'No comment text')
                                         st.write(comment_text)
-                                    
+
                                     with comment_col2:
                                         if show_authors:
                                             author = comment.get('author', 'Unknown')
-                                            st.write(f"👤 **Author:** {author}")
-                                        
+                                            st.write(f"**Author:** {author}")
+
                                         comment_type = comment.get('type')
                                         if comment_type:
-                                            st.write(f"🏷️ **Type:** {comment_type}")
-                                    
+                                            st.write(f"**Type:** {comment_type}")
+
                                     if j < len(clean_comments):  # Don't add separator after last comment
                                         st.markdown("---")
                         else:
-                            st.markdown("**💬 Comments:**")
+                            st.markdown("** Comments:**")
                             st.write("Unable to parse comment data properly")
                             # Show raw data for debugging (limited)
                             st.caption(f"Raw data: {str(comments_data)[:100]}...")
                     else:
-                        st.info("ℹ️ No comments associated with this requirement")
-                    
+                        st.info("ℹ No comments associated with this requirement")
+
                     # Show extraction metadata
                     extraction_type = req.get('extraction_type', 'unknown')
                     if extraction_type:
-                        st.caption(f"🔬 Extraction method: {extraction_type}")
+                        st.caption(f"Extraction method: {extraction_type}")
         else:
             st.warning(f"No requirements found for {selected_doc}")
 else:
