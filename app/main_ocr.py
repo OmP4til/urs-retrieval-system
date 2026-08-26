@@ -843,7 +843,7 @@ if uploaded_file is not None:
                             master_match = master_db_matches[req_text]
                             
                             matching_data.append({
-                                'New Requirement': req_text,
+                                'URS Requirement': req_text,
                                 'Category': req.get('category', 'Unknown'),
                                 'Priority': req.get('priority', 'Unknown'),
                                 'Matched Requirement': master_match['requirement'],
@@ -936,7 +936,7 @@ if uploaded_file is not None:
                                         matched_comments = f"Error parsing: {str(e)[:50]}"
                             
                             matching_data.append({
-                                'New Requirement': req_text,
+                                'URS Requirement': req_text,
                                 'Category': req.get('category', 'Unknown'),
                                 'Priority': req.get('priority', 'Unknown'),
                                 'Matched Requirement': best_match['requirement'],
@@ -949,7 +949,7 @@ if uploaded_file is not None:
                         else:
                             # No match found in either database
                             matching_data.append({
-                                'New Requirement': req_text,
+                                'URS Requirement': req_text,
                                 'Category': req.get('category', 'Unknown'),
                                 'Priority': req.get('priority', 'Unknown'),
                                 'Matched Requirement': 'No historical match found',
@@ -963,7 +963,7 @@ if uploaded_file is not None:
                     except Exception as e:
                         # Add error entry
                         matching_data.append({
-                            'New Requirement': req['text'],
+                            'URS Requirement': req['text'],
                             'Category': req.get('category', 'Unknown'),
                             'Priority': req.get('priority', 'Unknown'),
                             'Matched Requirement': f'Search error: {str(e)[:50]}',
@@ -989,7 +989,7 @@ if uploaded_file is not None:
                 # Display summary
                 col1, col2, col3, col4 = st.columns(4)
                 with col1:
-                    st.metric("Total New Requirements", total_requirements)
+                    st.metric("Total URS Requirements", total_requirements)
                 with col2:
                     st.metric("Deviation List Matches", len(deviation_list_data), help="Matched from the Master Database")
                 with col3:
@@ -1009,10 +1009,12 @@ if uploaded_file is not None:
                     deviation_df = pd.DataFrame(deviation_list_data)
                     deviation_df['Similarity Score'] = pd.to_numeric(
                         deviation_df['Similarity Score'], errors='coerce')
+                    deviation_df = deviation_df.sort_values(
+                        'Similarity Score', ascending=False).reset_index(drop=True)
                     deviation_df['Deviations'] = deviation_df['Historical Comments']
                     
-                    column_order = ['New Requirement', 'Category', 'Priority', 'Deviations', 
-                                  'Similarity Score', 'Matched Requirement', 'Match Source']
+                    column_order = ['URS Requirement', 'Matched Requirement', 'Deviations',
+                                    'Similarity Score', 'Category', 'Priority', 'Match Source']
                     column_order = [col for col in column_order if col in deviation_df.columns]
                     deviation_df = deviation_df[column_order]
                     
@@ -1025,11 +1027,11 @@ if uploaded_file is not None:
                                 "Similarity", min_value=0.0, max_value=1.0,
                                 format="%.2f", width="small"),
                             "Deviations": st.column_config.TextColumn("Deviations / Response", max_chars=1000, width="large"),
-                            "New Requirement": st.column_config.TextColumn("New Requirement", width="large"),
+                            "URS Requirement": st.column_config.TextColumn("URS Requirement", width="large"),
                             "Matched Requirement": st.column_config.TextColumn("Matched Requirement", width="large")
                         },
-                        disabled=['New Requirement', 'Category', 'Priority', 'Similarity Score', 
-                                'Matched Requirement', 'Match Source'],
+                        disabled=['URS Requirement', 'Category', 'Priority', 'Similarity Score',
+                                  'Matched Requirement', 'Match Source'],
                         key="deviation_table",
                         row_height=90
                     )
@@ -1055,11 +1057,13 @@ if uploaded_file is not None:
                     historical_df = pd.DataFrame(historical_matches_data)
                     historical_df['Similarity Score'] = pd.to_numeric(
                         historical_df['Similarity Score'], errors='coerce')
+                    historical_df = historical_df.sort_values(
+                        'Similarity Score', ascending=False).reset_index(drop=True)
                     historical_df['Deviations'] = ''  # Empty for user input
                     
-                    column_order = ['New Requirement', 'Category', 'Priority', 'Deviations',
-                                  'Similarity Score', 'Matched Requirement', 'Match Source',
-                                  'Historical Comments']
+                    column_order = ['URS Requirement', 'Matched Requirement', 'Historical Comments',
+                                    'Similarity Score', 'Deviations', 'Category', 'Priority',
+                                    'Match Source']
                     column_order = [col for col in column_order if col in historical_df.columns]
                     historical_df = historical_df[column_order]
                     
@@ -1072,12 +1076,12 @@ if uploaded_file is not None:
                                 "Similarity", min_value=0.0, max_value=1.0,
                                 format="%.2f", width="small"),
                             "Deviations": st.column_config.TextColumn("Deviations / Response", max_chars=1000, width="large"),
-                            "New Requirement": st.column_config.TextColumn("New Requirement", width="large"),
+                            "URS Requirement": st.column_config.TextColumn("URS Requirement", width="large"),
                             "Matched Requirement": st.column_config.TextColumn("Matched Requirement", width="large"),
                             "Historical Comments": st.column_config.TextColumn("Historical Comments & Responses", width="large")
                         },
-                        disabled=['New Requirement', 'Category', 'Priority', 'Similarity Score', 
-                                'Matched Requirement', 'Match Source', 'Historical Comments'],
+                        disabled=['URS Requirement', 'Category', 'Priority', 'Similarity Score',
+                                  'Matched Requirement', 'Match Source', 'Historical Comments'],
                         key="historical_table",
                         row_height=90
                     )
@@ -1101,6 +1105,10 @@ if uploaded_file is not None:
                                  f"{len(no_match_data)} requirements", "blue")
                     
                     no_match_df = pd.DataFrame(no_match_data)
+                    no_match_df['Similarity Score'] = pd.to_numeric(
+                        no_match_df['Similarity Score'], errors='coerce')
+                    no_match_df = no_match_df.sort_values(
+                        'Similarity Score', ascending=False).reset_index(drop=True)
                     no_match_df['Deviations'] = ''  # Empty for user input
 
                     # Nothing cleared the threshold, so there is no match to
@@ -1108,7 +1116,7 @@ if uploaded_file is not None:
                     # be read as a match, so the match columns are dropped
                     # entirely - this table is the extracted requirements that
                     # need a response written from scratch.
-                    column_order = ['New Requirement', 'Category', 'Priority', 'Deviations']
+                    column_order = ['URS Requirement', 'Deviations', 'Category', 'Priority']
                     column_order = [col for col in column_order if col in no_match_df.columns]
                     no_match_df = no_match_df[column_order]
                     
@@ -1119,9 +1127,9 @@ if uploaded_file is not None:
                         column_config={
                             "Deviations": st.column_config.TextColumn("Deviations / Response (Manual Input Required)", 
                                                                      max_chars=1000, width="large"),
-                            "New Requirement": st.column_config.TextColumn("New Requirement", width="large")
+                            "URS Requirement": st.column_config.TextColumn("URS Requirement", width="large")
                         },
-                        disabled=['New Requirement', 'Category', 'Priority'],
+                        disabled=['URS Requirement', 'Category', 'Priority'],
                         key="no_match_table",
                         row_height=90
                     )
@@ -1145,12 +1153,22 @@ if uploaded_file is not None:
                 # Combine all for full export
                 all_data = deviation_list_data + historical_matches_data + no_match_data
                 all_df = pd.DataFrame(all_data)
+                all_df['Similarity Score'] = pd.to_numeric(
+                    all_df['Similarity Score'], errors='coerce')
+                all_df = all_df.sort_values(
+                    'Similarity Score', ascending=False).reset_index(drop=True)
                 if 'Deviations' not in all_df.columns:
                     all_df['Deviations'] = all_df.apply(
                         lambda row: row.get('Historical Comments', '') if row.get('Has Match', '').startswith('Yes - Master DB') else '',
                         axis=1
                     )
                 
+                _all_order = ['URS Requirement', 'Matched Requirement', 'Historical Comments',
+                              'Deviations', 'Similarity Score', 'Category', 'Priority',
+                              'Match Source', 'Has Match']
+                all_df = all_df[[c for c in _all_order if c in all_df.columns]
+                                + [c for c in all_df.columns if c not in _all_order]]
+
                 csv_all = all_df.to_csv(index=False).encode('utf-8')
                 st.download_button(
                     label="↓  Download All Results as CSV",
