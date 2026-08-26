@@ -140,7 +140,7 @@ st.markdown("""
     --ground-alt:  #F7F7F7;
   }
 
-  .block-container { padding-top: 2.4rem; max-width: 1500px; }
+  .block-container { padding-top: 2rem; padding-bottom: 3rem; max-width: 1180px; }
 
   /* Masthead */
   .app-masthead { border-bottom: 3px solid var(--brand-red); padding-bottom: .9rem; margin-bottom: 1.8rem; }
@@ -152,8 +152,8 @@ st.markdown("""
 
   /* Section headings: a short red rule instead of an icon */
   h2, h3 { color: var(--brand-black) !important; font-weight: 600 !important; letter-spacing: .01em; }
-  h2 { font-size: 1.15rem !important; text-transform: uppercase; padding-left: .75rem;
-       border-left: 4px solid var(--brand-red); line-height: 1.35; }
+  h2 { font-size: 1.02rem !important; text-transform: uppercase; padding-left: .7rem;
+       border-left: 3px solid var(--brand-red); line-height: 1.3; margin: 2rem 0 .6rem !important; }
   h3 { font-size: 1rem !important; }
 
   /* Metrics */
@@ -165,12 +165,36 @@ st.markdown("""
     text-transform: uppercase; letter-spacing: .07em; }
   [data-testid="stMetricValue"] { color: var(--brand-black) !important; font-weight: 700 !important; }
 
-  /* Actions */
+  /* Actions.
+     Red marks the one primary action on a view. Everything else is a quiet
+     outline button, so "Clear entire library" cannot be mistaken for a routine
+     control - which is exactly what a page of identical red buttons did. */
   .stButton > button, .stDownloadButton > button {
-    background: var(--brand-red); color: #fff; border: 0; border-radius: 2px;
-    font-weight: 600; letter-spacing: .03em; padding: .5rem 1.15rem;
+    background: #fff; color: var(--ink); border: 1px solid #C9C9C9; border-radius: 2px;
+    font-weight: 500; letter-spacing: .01em; padding: .42rem 1rem;
   }
-  .stButton > button:hover, .stDownloadButton > button:hover { background: #B90410; color: #fff; }
+  .stButton > button:hover, .stDownloadButton > button:hover {
+    border-color: var(--brand-black); color: var(--brand-black); background: #fff;
+  }
+  .stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {
+    background: var(--brand-red); color: #fff; border-color: var(--brand-red); font-weight: 600;
+  }
+  .stButton > button[kind="primary"]:hover { background: #B90410; border-color: #B90410; color: #fff; }
+
+  /* Destructive action, kept visually separate */
+  .danger-zone { border-top: 1px solid var(--rule); margin: 1.2rem 0 .8rem; }
+  [data-testid="stExpander"] .stButton > button[key="clear_library"] { color: var(--brand-red); }
+
+  /* Compact sidebar statistics */
+  .stat-row { display: flex; justify-content: space-between; align-items: baseline;
+              padding: .38rem 0; border-bottom: 1px solid var(--rule); font-size: .85rem; }
+  .stat-row:last-child { border-bottom: 0; }
+  .stat-row span { color: var(--ink-muted); }
+  .stat-row b { color: var(--brand-black); font-size: 1rem; }
+
+  /* Panels */
+  [data-testid="stExpander"] { border: 1px solid var(--rule); border-radius: 2px; }
+  [data-testid="stExpander"] summary { font-weight: 600; letter-spacing: .01em; }
 
   /* Tabs */
   .stTabs [data-baseweb="tab-list"] { gap: 1.6rem; border-bottom: 1px solid var(--rule); }
@@ -236,10 +260,15 @@ with st.sidebar:
     if master_db:
         with st.expander("Master Database", expanded=True):
             stats = master_db.get_statistics()
-            st.metric("Total Requirements", stats['total_requirements'])
-            st.metric("With Responses", stats['requirements_with_responses'])
-            st.metric("Without Responses", stats['requirements_without_responses'])
-            st.info("Master DB will be checked first before historical DB")
+            st.markdown(
+                "<div class='stat-row'><span>Requirements</span><b>{}</b></div>"
+                "<div class='stat-row'><span>With responses</span><b>{}</b></div>"
+                "<div class='stat-row'><span>Without responses</span><b>{}</b></div>".format(
+                    stats['total_requirements'],
+                    stats['requirements_with_responses'],
+                    stats['requirements_without_responses']),
+                unsafe_allow_html=True)
+            st.caption("Approved responses are checked first, then the requirement library.")
     else:
         st.warning("Master Database not available")
 
@@ -502,7 +531,7 @@ if uploaded_file is not None:
                                 st.caption(f"Page: {item.get('page_reference')}")
 
                     # Store in database with enhanced format
-                    if st.button("Save Comments to Database"):
+                    if st.button("Save to library", type="primary"):
                         with st.spinner("Saving comments to database..."):
                             # Extract requirements and comments for PostgresVectorStoreGemini
                             requirement_texts = [item.get('requirement_text', '') for item in comments_data]
@@ -1058,6 +1087,7 @@ if uploaded_file is not None:
 
                 csv_all = all_df.to_csv(index=False).encode('utf-8')
                 st.download_button(
+                    type="primary",
                     label="Download All Results as CSV",
                     data=csv_all,
                     file_name=f"all_matching_results_{filename.replace('.docx', '')}.csv",
@@ -1088,147 +1118,150 @@ if uploaded_file is not None:
         st.exception(e)
 
 # ---------------- Library Management ----------------
-st.header("Library Management")
+# Collapsed: these are occasional housekeeping actions, not the main task.
+st.divider()
+library_panel = st.expander("Library management", expanded=False)
+with library_panel:
 
-col1, col2, col3 = st.columns(3)
+  col1, col2, col3 = st.columns([1, 1, 3])
 
-with col1:
-    if st.button("Show All Documents"):
+  with col1:
+    if st.button("Show documents"):
         docs = vectorstore.get_all_documents()
         if docs:
             st.write("**Documents in database:**")
             for doc in docs:
                 st.write(f"• {doc['filename']}: {doc['requirement_count']} requirements")
         else:
-            st.info("No documents in database")
+            st.info("No documents stored yet")
 
-with col2:
-    if st.button("Clear Database"):
+  with col2:
+    if st.button("Refresh"):
+        st.rerun()
+
+  st.markdown("<div class='danger-zone'></div>", unsafe_allow_html=True)
+  if st.button("Clear entire library", key="clear_library"):
         if st.session_state.get('confirm_clear'):
             vectorstore.clear_database()
-            st.success("Database cleared!")
+            st.success("Library cleared")
             st.session_state.confirm_clear = False
             st.rerun()
         else:
             st.session_state.confirm_clear = True
-            st.warning("Click again to confirm database clearing")
-
-with col3:
-    if st.button("Refresh Stats"):
-        st.rerun()
+            st.warning("This deletes every stored requirement. Click again to confirm.")
 
 # ---------------- Browse Requirements ----------------
-st.header("Browse Requirements")
-st.markdown("View requirements from existing documents with their associated comments and authors")
+browse_panel = st.expander("Browse stored requirements", expanded=False)
+with browse_panel:
 
-# Document selection for viewing
-docs = vectorstore.get_all_documents()
-if docs:
-    # Create document selection
-    doc_options = ["Select a document..."] + [doc['filename'] for doc in docs]
-    selected_doc = st.selectbox(
-        "Select Document to View:",
-        doc_options,
-        key="doc_viewer_select"
-    )
+  # Document selection for viewing
+  docs = vectorstore.get_all_documents()
+  if docs:
+      # Create document selection
+      doc_options = ["Select a document..."] + [doc['filename'] for doc in docs]
+      selected_doc = st.selectbox(
+          "Select Document to View:",
+          doc_options,
+          key="doc_viewer_select"
+      )
 
-    if selected_doc and selected_doc != "Select a document...":
-        with st.spinner("Loading requirements and comments..."):
-            requirements = vectorstore.search_requirements_by_document(selected_doc)
+      if selected_doc and selected_doc != "Select a document...":
+          with st.spinner("Loading requirements and comments..."):
+              requirements = vectorstore.search_requirements_by_document(selected_doc)
 
-        if requirements:
-            st.success(f"Found {len(requirements)} requirements in {selected_doc}")
+          if requirements:
+              st.success(f"Found {len(requirements)} requirements in {selected_doc}")
 
-            # Filter and display options
-            col1, col2, col3 = st.columns(3)
+              # Filter and display options
+              col1, col2, col3 = st.columns(3)
 
-            with col1:
-                show_comments_only = st.checkbox("Show only requirements with comments", key="filter_comments")
+              with col1:
+                  show_comments_only = st.checkbox("Show only requirements with comments", key="filter_comments")
 
-            with col2:
-                show_authors = st.checkbox("Show comment authors", value=True, key="show_authors")
+              with col2:
+                  show_authors = st.checkbox("Show comment authors", value=True, key="show_authors")
 
-            with col3:
-                max_display = st.selectbox("Show", [10, 25, 50, 100, "All"], index=1, key="max_display")
+              with col3:
+                  max_display = st.selectbox("Show", [10, 25, 50, 100, "All"], index=1, key="max_display")
 
-            # Filter requirements based on options
-            filtered_reqs = requirements
-            if show_comments_only:
-                filtered_reqs = [req for req in requirements if req.get('comments')]
+              # Filter requirements based on options
+              filtered_reqs = requirements
+              if show_comments_only:
+                  filtered_reqs = [req for req in requirements if req.get('comments')]
 
-            # Limit display count
-            if max_display != "All":
-                filtered_reqs = filtered_reqs[:max_display]
+              # Limit display count
+              if max_display != "All":
+                  filtered_reqs = filtered_reqs[:max_display]
 
-            st.info(f"Displaying {len(filtered_reqs)} of {len(requirements)} requirements")
+              st.info(f"Displaying {len(filtered_reqs)} of {len(requirements)} requirements")
 
-            # Display requirements with comments
-            for i, req in enumerate(filtered_reqs, 1):
-                with st.expander(f"Requirement {i}: {req.get('requirement', '')[:100]}{'...' if len(req.get('requirement', '')) > 100 else ''}", expanded=False):
+              # Display requirements with comments
+              for i, req in enumerate(filtered_reqs, 1):
+                  with st.expander(f"Requirement {i}: {req.get('requirement', '')[:100]}{'...' if len(req.get('requirement', '')) > 100 else ''}", expanded=False):
 
-                    # Display requirement text
-                    st.markdown("** Requirement:**")
-                    st.write(req.get('requirement', 'No requirement text'))
+                      # Display requirement text
+                      st.markdown("** Requirement:**")
+                      st.write(req.get('requirement', 'No requirement text'))
 
-                    # Display metadata if available
-                    metadata = req.get('metadata', {})
-                    if metadata:
-                        col1, col2, col3 = st.columns(3)
-                        with col1:
-                            if metadata.get('category'):
-                                st.write(f"**Category:** {metadata.get('category')}")
-                        with col2:
-                            if metadata.get('priority'):
-                                st.write(f"**Priority:** {metadata.get('priority')}")
-                        with col3:
-                            if metadata.get('confidence'):
-                                st.write(f"**Confidence:** {metadata.get('confidence')}")
+                      # Display metadata if available
+                      metadata = req.get('metadata', {})
+                      if metadata:
+                          col1, col2, col3 = st.columns(3)
+                          with col1:
+                              if metadata.get('category'):
+                                  st.write(f"**Category:** {metadata.get('category')}")
+                          with col2:
+                              if metadata.get('priority'):
+                                  st.write(f"**Priority:** {metadata.get('priority')}")
+                          with col3:
+                              if metadata.get('confidence'):
+                                  st.write(f"**Confidence:** {metadata.get('confidence')}")
 
-                    # Display comments if available
-                    comments_data = req.get('comments')
-                    if comments_data:
-                        # Use the helper function to extract clean comments
-                        clean_comments = extract_clean_comments(comments_data)
+                      # Display comments if available
+                      comments_data = req.get('comments')
+                      if comments_data:
+                          # Use the helper function to extract clean comments
+                          clean_comments = extract_clean_comments(comments_data)
 
-                        if clean_comments:
-                            st.markdown("** Associated Comments:**")
-                            st.write(f"**{len(clean_comments)} comment(s)** found")
+                          if clean_comments:
+                              st.markdown("** Associated Comments:**")
+                              st.write(f"**{len(clean_comments)} comment(s)** found")
 
-                            for j, comment in enumerate(clean_comments, 1):
-                                with st.container():
-                                    # Comment details in columns
-                                    comment_col1, comment_col2 = st.columns([4, 2])
+                              for j, comment in enumerate(clean_comments, 1):
+                                  with st.container():
+                                      # Comment details in columns
+                                      comment_col1, comment_col2 = st.columns([4, 2])
 
-                                    with comment_col1:
-                                        st.markdown(f"** Comment {j}:**")
-                                        # Display the clean comment text
-                                        comment_text = comment.get('text', 'No comment text')
-                                        st.write(comment_text)
+                                      with comment_col1:
+                                          st.markdown(f"** Comment {j}:**")
+                                          # Display the clean comment text
+                                          comment_text = comment.get('text', 'No comment text')
+                                          st.write(comment_text)
 
-                                    with comment_col2:
-                                        if show_authors:
-                                            author = comment.get('author', 'Unknown')
-                                            st.write(f"**Author:** {author}")
+                                      with comment_col2:
+                                          if show_authors:
+                                              author = comment.get('author', 'Unknown')
+                                              st.write(f"**Author:** {author}")
 
-                                        comment_type = comment.get('type')
-                                        if comment_type:
-                                            st.write(f"**Type:** {comment_type}")
+                                          comment_type = comment.get('type')
+                                          if comment_type:
+                                              st.write(f"**Type:** {comment_type}")
 
-                                    if j < len(clean_comments):  # Don't add separator after last comment
-                                        st.markdown("---")
-                        else:
-                            st.markdown("** Comments:**")
-                            st.write("Unable to parse comment data properly")
-                            # Show raw data for debugging (limited)
-                            st.caption(f"Raw data: {str(comments_data)[:100]}...")
-                    else:
-                        st.info("ℹ No comments associated with this requirement")
+                                      if j < len(clean_comments):  # Don't add separator after last comment
+                                          st.markdown("---")
+                          else:
+                              st.markdown("** Comments:**")
+                              st.write("Unable to parse comment data properly")
+                              # Show raw data for debugging (limited)
+                              st.caption(f"Raw data: {str(comments_data)[:100]}...")
+                      else:
+                          st.info("ℹ No comments associated with this requirement")
 
-                    # Show extraction metadata
-                    extraction_type = req.get('extraction_type', 'unknown')
-                    if extraction_type:
-                        st.caption(f"Extraction method: {extraction_type}")
-        else:
-            st.warning(f"No requirements found for {selected_doc}")
-else:
-    st.info("No documents available in database. Upload and process documents first.")
+                      # Show extraction metadata
+                      extraction_type = req.get('extraction_type', 'unknown')
+                      if extraction_type:
+                          st.caption(f"Extraction method: {extraction_type}")
+          else:
+              st.warning(f"No requirements found for {selected_doc}")
+  else:
+      st.info("No documents available in database. Upload and process documents first.")
