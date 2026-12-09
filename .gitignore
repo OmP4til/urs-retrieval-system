@@ -73,3 +73,6 @@ temp/.env
 
 # Cached master-database embeddings (rebuilt automatically)
 .*.emb.*.npy
+
+# Streamlit secrets
+.streamlit/secrets.toml

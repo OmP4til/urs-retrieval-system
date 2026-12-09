@@ -1,4 +1,4 @@
-# Extra dependencies for the Unlimited-OCR extraction backend.
+# Extra dependencies for the Unlimited-OCR extraction backend (scanned PDFs).
 # Install on top of requirements.txt:
 #     pip install -r requirements.txt -r requirements-unlimited-ocr.txt
 #
@@ -18,6 +18,4 @@ pymupdf==1.27.2.2
 psutil==7.2.2
 accelerate>=1.0.0
 
-# Optional: Docling document parser (config DOC_PARSER=docling)
-# Reads noticeably more from nested tables than python-docx.
-docling>=2.122.0
+# Docling (the default document parser) lives in requirements.txt.

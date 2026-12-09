@@ -1,18 +1,37 @@
-streamlit
-pdfplumber
-PyMuPDF
-python-docx
-openpyxl
-pillow
-pdf2image
-pytesseract
-sentence-transformers
-faiss-cpu
-requests
-psycopg2-binary
-sqlalchemy
-alembic
-pgvector
-python-dotenv
-google-generativeai
-nltk
+# URS Response - runtime dependencies (unlimited-ocr-extraction branch).
+#
+# Install everything the app needs with:
+#     pip install -r requirements.txt -r requirements-unlimited-ocr.txt
+#
+# This file is the application itself; requirements-unlimited-ocr.txt adds the
+# OCR model's own pins (torch, torchvision, transformers, ...). Lower bounds are
+# the versions the app was developed and verified against.
+
+# --- UI ---------------------------------------------------------------------
+streamlit>=1.50.0
+
+# --- Document parsing -------------------------------------------------------
+# Docling is the default Word/Excel parser (config.DOC_PARSER = "docling").
+# It reads nested tables that python-docx cannot see; python-docx remains the
+# fallback if Docling is missing or errors.
+docling>=2.122.0
+python-docx>=1.2.0
+openpyxl>=3.1.5          # master_database.xlsm, .xlsx
+lxml>=6.0.0              # DOCX comment anchors (OOXML)
+pdfplumber>=0.11.7       # PDF text layer (utils/extractors.py)
+PyMuPDF>=1.26.5          # PDF page rendering for OCR (imported as fitz)
+
+# --- Embeddings and matching ------------------------------------------------
+sentence-transformers>=5.1.1   # intfloat/e5-large-v2
+scikit-learn>=1.7.2            # cosine similarity in the semantic matcher
+numpy>=2.2.6
+pandas>=2.3.2                  # master database + result tables
+
+# --- Storage ----------------------------------------------------------------
+# PostgreSQL 16 with the pgvector extension (CREATE EXTENSION vector) is a
+# server-side requirement. The app talks to it through psycopg2 directly and
+# sends vectors as text, so the Python "pgvector" package is not needed.
+psycopg2-binary>=2.9.10
+
+# --- Configuration ----------------------------------------------------------
+python-dotenv>=1.1.1
