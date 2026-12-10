@@ -50,6 +50,16 @@ async def health(request: Request):
             'requirements_db': requirements_ok, 'jobs_db': jobs_ok}
 
 
+@router.get("/master-database", response_model=schemas.MasterDatabaseStats)
+async def master_database(request: Request):
+    """
+    Row counts of the master workbook, the authoritative source matching checks first.
+    Read from the file directly (and cached until it changes): the matcher's own class
+    loads the embedding model, which an API process must not.
+    """
+    return await run_in_threadpool(_services(request).master_statistics)
+
+
 # --------------------------------------------------------------------------- #
 # Documents
 # --------------------------------------------------------------------------- #

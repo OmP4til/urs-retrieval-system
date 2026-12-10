@@ -43,3 +43,7 @@
   color: var(--grey-1);
   font-size: 0.82rem;
 }
+
+.note {
+  margin-bottom: var(--space-4);
+}

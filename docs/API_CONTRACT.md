@@ -110,6 +110,7 @@ shared schema can be changed deliberately.
 
 | Method | Path | Purpose |
 |---|---|---|
+| `GET` | `/api/master-database` | Row counts of the master workbook: `{available, total_requirements, requirements_with_responses, requirements_without_responses, unique_deviation_ids}`. Read from the file by `utils/master_workbook.py` (no model), cached until the file changes. A missing or unreadable workbook is `200` with `available: false` and zero counts. *built* |
 | `GET` | `/api/health` | `{status: "ok" \| "degraded", requirements_db, jobs_db}`. *built* |
 
 ### Jobs

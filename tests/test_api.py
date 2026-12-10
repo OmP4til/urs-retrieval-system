@@ -198,6 +198,31 @@ def test_event_stream_ends_with_failed_for_a_failed_job():
 
 
 # --------------------------------------------------------------------------- #
+# Master database statistics
+# --------------------------------------------------------------------------- #
+STATS = {"available": True, "total_requirements": 233, "requirements_with_responses": 230,
+         "requirements_without_responses": 3, "unique_deviation_ids": 233}
+
+
+def test_master_database_statistics_come_from_the_workbook_reader():
+    services = make_services()
+    services._master_statistics = lambda: dict(STATS)
+    with client_for(services) as (client, _):
+        response = client.get("/api/master-database")
+    assert response.status_code == 200 and response.json() == STATS
+
+
+def test_an_unreadable_workbook_is_reported_as_unavailable_with_a_200():
+    services = make_services()
+    services._master_statistics = lambda: {**STATS, "available": False, "total_requirements": 0,
+                                           "requirements_with_responses": 0,
+                                           "requirements_without_responses": 0, "unique_deviation_ids": 0}
+    with client_for(services) as (client, _):
+        body = client.get("/api/master-database").json()
+    assert body["available"] is False and body["total_requirements"] == 0
+
+
+# --------------------------------------------------------------------------- #
 # Uploads
 # --------------------------------------------------------------------------- #
 PDF = b'%PDF-1.7\n' + b'x' * 200
@@ -447,7 +472,7 @@ def test_importing_the_api_loads_no_model_library():
     import subprocess
     code = (
         "import os, sys; os.environ.setdefault('POSTGRES_PASSWORD', 'x'); "
-        "import api.main, api.routes, utils.jobs, utils.repository, utils.job_store; "
+        "import api.main, api.routes, utils.jobs, utils.repository, utils.job_store, utils.master_workbook; "
         "heavy = [m for m in ('torch', 'sentence_transformers', 'transformers', 'docling', 'fitz') "
         "if m in sys.modules]; "
         "print(','.join(heavy)); sys.exit(1 if heavy else 0)"

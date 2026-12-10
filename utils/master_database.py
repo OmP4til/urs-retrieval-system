@@ -9,6 +9,8 @@ import logging
 from typing import List, Dict, Any, Optional, Tuple
 from pathlib import Path
 
+from utils.master_workbook import load_master_dataframe, statistics_of
+
 logger = logging.getLogger(__name__)
 
 class MasterDatabase:
@@ -43,27 +45,8 @@ class MasterDatabase:
                 self.df = pd.DataFrame()
                 return
             
-            # Read Master_DB sheet
-            self.df = pd.read_excel(self.excel_path, sheet_name='Master_DB')
-            
-            # Clean column names
-            self.df.columns = self.df.columns.str.strip()
-            
-            # Rename columns for clarity
-            if 'Point' in self.df.columns:
-                self.df.rename(columns={'Point': 'requirement'}, inplace=True)
-            if 'Comment' in self.df.columns:
-                self.df.rename(columns={'Comment': 'response'}, inplace=True)
-            if 'Deviation Number' in self.df.columns:
-                self.df.rename(columns={'Deviation Number': 'deviation_id'}, inplace=True)
-            
-            # Remove rows with empty requirements
-            self.df = self.df[self.df['requirement'].notna()]
-            self.df = self.df[self.df['requirement'].str.strip() != '']
-            
-            # Clean text fields
-            self.df['requirement'] = self.df['requirement'].str.strip()
-            self.df['response'] = self.df['response'].fillna('').str.strip()
+            # One shared reader, so the API's statistics and the matcher agree on what a row is.
+            self.df = load_master_dataframe(self.excel_path)
             
             logger.info(f"Loaded master database with {len(self.df)} requirement-response pairs")
             
@@ -292,20 +275,7 @@ class MasterDatabase:
     
     def get_statistics(self) -> Dict[str, Any]:
         """Get statistics about the master database."""
-        if self.df is None or self.df.empty:
-            return {
-                'total_requirements': 0,
-                'requirements_with_responses': 0,
-                'requirements_without_responses': 0,
-                'unique_deviation_ids': 0
-            }
-        
-        return {
-            'total_requirements': len(self.df),
-            'requirements_with_responses': len(self.df[self.df['response'] != '']),
-            'requirements_without_responses': len(self.df[self.df['response'] == '']),
-            'unique_deviation_ids': self.df['deviation_id'].nunique() if 'deviation_id' in self.df.columns else 0
-        }
+        return statistics_of(self.df)
     
     def reload(self):
         """Reload the database from file."""

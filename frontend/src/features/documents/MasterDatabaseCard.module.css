@@ -1,0 +1,10 @@
+.lead {
+  margin-bottom: var(--space-4);
+  color: var(--grey-1);
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-3);
+}

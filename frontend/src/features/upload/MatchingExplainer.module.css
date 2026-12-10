@@ -1,0 +1,32 @@
+.explainer {
+  border: 1px solid var(--grey-4);
+  border-radius: var(--radius-md);
+  background: var(--white);
+}
+
+.summary {
+  padding: var(--space-3) var(--space-4);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--space-4) var(--space-4);
+  color: var(--grey-1);
+}
+
+.body ul,
+.body ol {
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.limit {
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--amber);
+  background: var(--amber-soft);
+  color: var(--ink);
+}

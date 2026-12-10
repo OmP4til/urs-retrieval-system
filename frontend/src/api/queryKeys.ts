@@ -5,6 +5,7 @@
 export const queryKeys = {
   health: ['health'] as const,
   documents: ['documents'] as const,
+  masterDatabase: ['master-database'] as const,
   requirements: (documentId: number, onlyCommented: boolean) =>
     ['documents', documentId, 'requirements', { onlyCommented }] as const,
   responses: (documentId: number) => ['documents', documentId, 'responses'] as const,

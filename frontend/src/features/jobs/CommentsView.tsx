@@ -1,5 +1,5 @@
 import type { CommentsResult } from '@/api'
-import { Card, EmptyState, Metric } from '@/components/ui'
+import { Card, EmptyState, Metric, Notice } from '@/components/ui'
 import { pluralize } from '@/lib/format'
 
 import styles from './CommentsView.module.css'
@@ -16,6 +16,13 @@ export function CommentsView({ result }: { result: CommentsResult }) {
 
   return (
     <Card title="Comments and responses">
+      <div className={styles.note}>
+        <Notice>
+          Nothing was saved. To store this document’s requirements together with their comments,
+          upload it again with <strong>Extract and store</strong> (or{' '}
+          <strong>Extract and match</strong>).
+        </Notice>
+      </div>
       <div className={styles.metrics}>
         <Metric label="Commented requirements" value={result.commented_requirements.length} />
         <Metric label="Comments" value={result.total_comments} />

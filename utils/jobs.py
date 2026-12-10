@@ -87,10 +87,11 @@ class Services:
     """
 
     def __init__(self, repository=None, store=None, master_db=None, vectorstore=None,
-                 processor=None, uploads_dir=None, responses=None):
+                 processor=None, uploads_dir=None, responses=None, master_statistics=None):
         self._repository = repository
         self._store = store
         self._responses = responses
+        self._master_statistics = master_statistics
         self._master_db = master_db
         self._vectorstore = vectorstore
         self._processor = processor
@@ -111,6 +112,15 @@ class Services:
             from utils.job_store import JobStore
             self._store = JobStore()
         return self._store
+
+    @property
+    def master_statistics(self):
+        """A function returning the master workbook's row counts. Reads the file, never the model."""
+        if self._master_statistics is None:
+            from config import MASTER_DB_PATH
+            from utils.master_workbook import read_master_statistics
+            self._master_statistics = lambda: read_master_statistics(MASTER_DB_PATH)
+        return self._master_statistics
 
     @property
     def responses(self):

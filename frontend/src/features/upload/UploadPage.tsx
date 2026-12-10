@@ -4,6 +4,7 @@ import { ApiError, type UploadAccepted } from '@/api'
 import { ButtonLink, Card, Notice } from '@/components/ui'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 
+import { MatchingExplainer } from './MatchingExplainer'
 import { UploadForm, type UploadSubmission } from './UploadForm'
 import styles from './UploadPage.module.css'
 import { useUploadDocument } from './useUploadDocument'
@@ -48,6 +49,8 @@ export function UploadPage() {
           serverError={serverError}
         />
       </Card>
+
+      <MatchingExplainer />
 
       {nothingToDo ? (
         <Notice tone="info">

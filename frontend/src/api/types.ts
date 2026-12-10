@@ -13,6 +13,16 @@ export interface Health {
   jobs_db: boolean
 }
 
+/** Row counts of the master workbook, which matching checks before the library. */
+export interface MasterDatabaseStats {
+  /** False when the workbook is missing or unreadable; the counts are then zero. */
+  available: boolean
+  total_requirements: number
+  requirements_with_responses: number
+  requirements_without_responses: number
+  unique_deviation_ids: number
+}
+
 export interface DocumentSummary {
   id: number
   name: string

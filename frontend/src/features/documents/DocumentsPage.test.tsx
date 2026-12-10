@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api'
 import type * as Api from '@/api'
@@ -9,12 +9,21 @@ import { renderWithProviders } from '@/test/render'
 
 import { DocumentsPage } from './DocumentsPage'
 
-const api = vi.hoisted(() => ({ listDocuments: vi.fn() }))
+const api = vi.hoisted(() => ({ listDocuments: vi.fn(), getMasterDatabase: vi.fn() }))
 
 vi.mock('@/api', async (importOriginal) => ({
   ...(await importOriginal<typeof Api>()),
   listDocuments: api.listDocuments,
+  getMasterDatabase: api.getMasterDatabase,
 }))
+
+const MASTER = {
+  available: true,
+  total_requirements: 233,
+  requirements_with_responses: 230,
+  requirements_without_responses: 3,
+  unique_deviation_ids: 233,
+}
 
 const DOCS = [
   { id: 6027, name: 'SharePoint_Dual_Collection_Proposal.docx', requirement_count: 5 },
@@ -22,7 +31,12 @@ const DOCS = [
   { id: 5113, name: 'URS Coating Machine Rev 1 - GLATT comments.docx', requirement_count: 331 },
 ]
 
-afterEach(() => api.listDocuments.mockReset())
+beforeEach(() => api.getMasterDatabase.mockResolvedValue(MASTER))
+
+afterEach(() => {
+  api.listDocuments.mockReset()
+  api.getMasterDatabase.mockReset()
+})
 
 describe('DocumentsPage', () => {
   it('lists every document with its requirement count, each linking to its page', async () => {

@@ -109,3 +109,12 @@ class ResponseVersion(BaseModel):
     text: str
     author: Optional[str] = None
     saved_at: str
+
+
+class MasterDatabaseStats(BaseModel):
+    """Row counts of the master workbook. ``available`` is false if it cannot be read."""
+    available: bool
+    total_requirements: int
+    requirements_with_responses: int
+    requirements_without_responses: int
+    unique_deviation_ids: int

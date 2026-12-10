@@ -6,6 +6,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { pluralize } from '@/lib/format'
 
 import styles from './DocumentsPage.module.css'
+import { MasterDatabaseCard } from './MasterDatabaseCard'
 import { useDocuments } from './useDocuments'
 
 export function DocumentsPage() {
@@ -29,6 +30,8 @@ export function DocumentsPage() {
           matched against.
         </p>
       </div>
+
+      <MasterDatabaseCard />
 
       {documents.isPending ? <Spinner label="Loading documents" /> : null}
 
