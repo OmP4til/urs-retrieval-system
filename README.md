@@ -19,8 +19,8 @@ pipeline.
 | `.doc` | Word (COM) converts it to `.docx`, then as above - **needs Microsoft Word on Windows** |
 | `.pdf`, images | **Baidu Unlimited-OCR**, a local vision-language model |
 
-The `.xlsx` / `.xls` options in the uploader are not parsed on this branch:
-`UnlimitedOCRProcessor.parse_document` only handles the types above.
+The upload page accepts only the types above. Excel files are refused with a message:
+`UnlimitedOCRProcessor.parse_document` does not read them on this branch.
 
 Switch the Word parser with `DOC_PARSER=python-docx` in `.env` (about 20x
 faster, but it cannot see nested tables, so it finds roughly a third fewer
@@ -81,33 +81,38 @@ Tesseract and Poppler are **not** needed.
    default password by design. The `GEMINI_API_KEY` line in the template is not
    used on this branch.
 
-5. Start the app.
+5. Build the web app once, create the job database, and start everything
+   (details in *API and background workers* and *Web app* below), then open
+   http://127.0.0.1:8000.
 
    ```powershell
-   streamlit run app/main_ocr.py
+   cd frontend; npm install; npm run build; cd ..
+   python scripts/migrate_jobs_schema.py
+   python run_app.py
    ```
 
 ## Using it
 
-Pick a processing mode, upload a document, and the app extracts, stores and
-matches in one pass.
+Open the web app, pick what should happen, and upload a document. It is read in
+the background, so the page follows the job and several people can work at once.
 
-- **Extract + Match Requirements** - results land in three tables: Deviation
-  List (master database), Historical Matches (previous documents) and No Match
-  (needs a response written). Each table exports to CSV.
-- **Extract + Store Requirements** - saves requirements to the library without
-  matching.
-- **Extract Comments & Responses** - lists reviewer comments with their authors
-  from a DOCX.
+- **Extract and match** - results land in three tables: Deviation List (master
+  database), Historical Matches (previous documents) and No Match (needs a
+  response written). Each table exports to CSV.
+- **Extract and store** - saves requirements to the library without matching.
+- **Comments and responses** - lists reviewer comments with their authors. Nothing
+  is saved.
 
-**Force Reprocess** re-extracts a document that is already stored.
+**Force reprocess** reads a document again even if one with that name is already
+stored. The **Documents** page lists everything stored, shows the master database's
+size, and opens any document's requirements and comments.
 
 The master database is `data/master_database.xlsm` (sheet `Master_DB`); point
 `MASTER_DB_PATH` at a different workbook if needed.
 
 ## API and background workers
 
-The React frontend (in progress) talks to a FastAPI service. Anything slow runs
+The web app (React, see *Web app* below) talks to a FastAPI service. Anything slow runs
 as a background job in PostgreSQL, so a browser refresh or a crashed worker does
 not lose work. See [docs/API_CONTRACT.md](docs/API_CONTRACT.md) for the endpoints.
 
@@ -230,7 +235,7 @@ The full list, with the reasoning behind each threshold, is in
 
 ## Repository layout
 
-See [CLAUDE.md](CLAUDE.md) for where new files belong. In short: `app/` is the
-Streamlit UI, `utils/` is importable library code, `tests/` holds the
+See [CLAUDE.md](CLAUDE.md) for where new files belong. In short: `api/` is the
+HTTP layer, `frontend/` is the React web app, `utils/` is importable library code, `tests/` holds the
 automated checks, `scripts/` holds one-off maintenance tools, and `docs/` holds
 reference documentation.

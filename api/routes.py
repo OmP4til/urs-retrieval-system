@@ -102,7 +102,7 @@ async def upload_document(request: Request, response: Response,
     with a job to follow; the file is read by a worker.
 
     A file whose name is already stored is not read again unless ``force`` is
-    set, as in the Streamlit app: ``match`` goes straight to matching the stored
+    set: ``match`` goes straight to matching the stored
     copy, ``store`` has nothing to do. ``comments`` always reads the file.
     """
     if mode not in MODES:

@@ -251,7 +251,7 @@ Examples:
 
     if success:
         print(f"\nSuccessfully processed {os.path.basename(args.file_path)}!")
-        print("You can now use the Streamlit app to search and analyze the extracted requirements.")
+        print("You can now use the web app to search and analyze the extracted requirements.")
     else:
         print(f"\nFailed to process {os.path.basename(args.file_path)}")
         sys.exit(1)

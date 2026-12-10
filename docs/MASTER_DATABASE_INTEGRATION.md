@@ -78,7 +78,7 @@ New Requirement Extracted
 
 1. **Start the application:**
    ```bash
-   streamlit run app/main_gemini.py
+   python run_app.py
    ```
 
 2. **Access at:** http://localhost:8501

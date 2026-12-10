@@ -7,10 +7,9 @@ Rules for where things live in this repository. Follow them when adding files.
 | Location | What belongs there | What does not |
 |---|---|---|
 | **root** | Entry points you run directly, plus configuration: `config.py`, `requirements*.txt`, `README.md`, `.env.example`, and CLI scripts such as `standalone_holistic_extraction_ocr.py`, `run_api.py` and `run_worker.py` | Anything you would not run or edit as configuration |
-| **`app/`** | The Streamlit UI | Business logic that could be unit-tested — put that in `utils/` |
 | **`api/`** | The HTTP layer only: routes, response schemas, the app factory. Each endpoint validates input, calls into `utils/`, and returns JSON | Business logic, SQL, or model loading — put that in `utils/` |
 | **`frontend/`** | The React app (TypeScript, Vite). Everything in it follows the structure and rules in *The frontend* below | Python, or hand-written files in `frontend/dist/` (build output) |
-| **`utils/`** | Importable library code. The only package `app/`, `api/`, the workers and the CLIs import from | Scripts meant to be executed directly |
+| **`utils/`** | Importable library code. The only package `api/`, the workers and the CLIs import from | Scripts meant to be executed directly |
 | **`tests/`** | Automated verification. **All** `test_*.py` files | Manual/one-off tools |
 | **`scripts/`** | One-off maintenance and debugging tools, run by hand: DB checks, migrations, diagnostics | Anything the app imports at runtime |
 | **`docs/`** | Reference and historical documentation | The branch README, which stays at the root |

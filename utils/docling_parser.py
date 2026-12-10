@@ -99,7 +99,7 @@ def parse_document(file_path: str) -> str:
 
 def parse_upload(uploaded_file, filename: str) -> str:
     """
-    Parse a Streamlit upload or file-like object.
+    Parse an uploaded file-like object or path.
 
     Docling works from a path, so the bytes are written to a temporary file with
     the original suffix (it dispatches on extension).

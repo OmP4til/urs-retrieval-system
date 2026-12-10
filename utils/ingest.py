@@ -3,8 +3,7 @@ Turning an uploaded file into stored requirements.
 
     parse  ->  structure requirements  ->  pair comments  ->  store
 
-This is the pipeline the Streamlit app runs inline in
-``app/main_ocr.py``; here it is a plain function so a background worker can run
+This is the whole pipeline as a plain function, so a background worker can run
 it and tests can drive it with fakes. It does not enqueue anything or touch the
 job tables - ``utils.jobs`` wraps it.
 

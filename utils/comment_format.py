@@ -5,8 +5,7 @@ Comments reach the database in several shapes - the structured
 ``{"count": N, "comments": [...]}`` JSON written by
 ``add_requirements_with_individual_comments``, a bare list, a single dict, and
 the ``str(list_of_dicts)`` the legacy save path produced. This module reads all
-of them. It has no UI or database dependency, so the Streamlit app and the API
-can share it.
+of them. It has no UI or database dependency, so the API and the workers can share it.
 """
 
 import json

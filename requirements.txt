@@ -7,9 +7,6 @@
 # OCR model's own pins (torch, torchvision, transformers, ...). Lower bounds are
 # the versions the app was developed and verified against.
 
-# --- UI ---------------------------------------------------------------------
-streamlit>=1.50.0
-
 # --- Document parsing -------------------------------------------------------
 # Docling is the default Word/Excel parser (config.DOC_PARSER = "docling").
 # It reads nested tables that python-docx cannot see; python-docx remains the

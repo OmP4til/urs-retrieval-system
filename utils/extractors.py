@@ -67,7 +67,7 @@ def extract_text_from_docx(uploaded_file, filename: str = "document.docx") -> st
     joined with " | ".
 
     Args:
-        uploaded_file: Streamlit uploaded file object, file-like object, or path
+        uploaded_file: file-like object or path
         filename: Original name, used to pick the suffix for Docling's temp file
 
     Returns:
@@ -1844,7 +1844,7 @@ def extract_text_from_pdf(uploaded_file) -> str:
     Extract complete text content from a PDF file including comments and annotations.
     
     Args:
-        uploaded_file: Streamlit uploaded file object or file-like object
+        uploaded_file: file-like object or path
         
     Returns:
         Complete text content of the PDF including annotations
@@ -1907,7 +1907,7 @@ def extract_text_from_excel(uploaded_file) -> str:
     Extract complete text content from an Excel file including cell comments.
     
     Args:
-        uploaded_file: Streamlit uploaded file object or file-like object
+        uploaded_file: file-like object or path
         
     Returns:
         Complete text content of the Excel file including comments
@@ -1971,7 +1971,7 @@ def extract_text_from_file(uploaded_file, filename: str) -> str:
     Universal text extractor that handles different file types.
     
     Args:
-        uploaded_file: Streamlit uploaded file object or file-like object
+        uploaded_file: file-like object or path
         filename: Name of the file to determine the type
         
     Returns:

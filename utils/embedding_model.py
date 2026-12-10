@@ -2,8 +2,8 @@
 One embedding model per process.
 
 ``intfloat/e5-large-v2`` is about 1.3 GB. The vector store and the semantic matcher
-each used to construct their own copy, so a process that used both (a match worker,
-the Streamlit app) held the model twice and paid the load time twice. Everything now
+each used to construct their own copy, so a process that used both (a match worker)
+held the model twice and paid the load time twice. Everything now
 asks for it here, and gets the same object.
 
 Two guarantees:

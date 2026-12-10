@@ -165,7 +165,7 @@ def test_match_task_matches_a_stored_document_and_saves_the_result():
 
 
 def test_stored_category_and_priority_reach_the_report():
-    """The Streamlit 'existing document' path lost these; the job keeps them."""
+    """The original upload path lost these; the job keeps them."""
     store = InMemoryJobStore()
     previous = jobs.set_services(make_services(store=store))
     try:

@@ -181,7 +181,7 @@ Penalties:
 
 ## Usage in Application
 
-### In Streamlit Interface
+### In the web app
 1. Upload document
 2. System extracts requirements
 3. **Layer 1**: Check Master Database (threshold: 0.75)

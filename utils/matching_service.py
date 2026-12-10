@@ -14,8 +14,7 @@ in exactly one table and the three counts always sum to the total.
 
 This module deliberately imports no UI, no model and no database driver. The
 master database and the vector store are passed in, which is what lets the
-Streamlit app, a future API worker and the unit tests all share one
-implementation.
+API workers and the unit tests share one implementation.
 """
 
 from dataclasses import dataclass, asdict, field
@@ -48,7 +47,7 @@ class MatchRow:
     """One requirement and the outcome of matching it."""
     requirement: str
     # The stored requirement's row id, so a reviewer's response can be saved against it.
-    # None when the requirements did not come from the database (the Streamlit upload path).
+    # None when the requirements did not come from the database.
     requirement_id: Optional[int] = None
     category: str = "Unknown"
     priority: str = "Unknown"
@@ -67,8 +66,8 @@ class MatchRow:
 
     def to_display_dict(self) -> Dict[str, Any]:
         """
-        The column names the Streamlit tables and CSV exports have always used,
-        so the UI code that renders them does not change.
+        The column names the result tables and CSV exports use, so the web app
+        renders them without translating.
         """
         if self.error:
             return {
@@ -257,8 +256,8 @@ def match_requirements(requirements: List[Dict[str, Any]],
                     row.layer = LAYER_HISTORICAL
                     row.matched_requirement = best['requirement']
                     row.match_source = best.get('document_name', 'Unknown')
-                    # Comments come from the matched row itself. (The Streamlit
-                    # app used to re-find it by text across every stored
+                    # Comments come from the matched row itself. (An earlier
+                    # version re-found it by text across every stored
                     # requirement, which could pick another document's copy of
                     # the same sentence.)
                     row.comments = format_comments_inline(best.get('comments')) or 'No comments'

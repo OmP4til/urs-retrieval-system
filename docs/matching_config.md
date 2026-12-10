@@ -96,7 +96,7 @@ Replace the matching code (around lines 550-650) with the integration code provi
 
 ### 4. Test the System
 ```bash
-streamlit run app/main_gemini.py
+python run_app.py
 ```
 
 ---

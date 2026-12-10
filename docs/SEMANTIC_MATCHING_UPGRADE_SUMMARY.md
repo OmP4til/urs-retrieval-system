@@ -272,7 +272,7 @@ Result: MATCH ✅ (True Positive)
 ## User Instructions
 
 ### Viewing in Application
-1. Start app: `streamlit run app/main_gemini.py`
+1. Start app: `python run_app.py`
 2. Click "ℹ️ About Semantic Matching" expander at top
 3. Review matching thresholds and quality indicators
 4. Upload document and see semantic matching in action

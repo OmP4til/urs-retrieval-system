@@ -4,8 +4,8 @@
     {
       "name": "urs-response",
       "runtimeExecutable": "C:\\vv\\venv\\Scripts\\python.exe",
-      "runtimeArgs": ["-m", "streamlit", "run", "app/main_ocr.py", "--server.port", "8501", "--server.address", "localhost","--server.headless", "true"],
-      "port": 8501
+      "runtimeArgs": ["run_app.py"],
+      "port": 8000
     }
   ]
 }

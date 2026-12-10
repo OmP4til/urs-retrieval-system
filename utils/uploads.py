@@ -21,8 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Optional
 
-# What the pipeline can read. .xlsx/.xls are deliberately absent: the Streamlit
-# app offers them but this branch's parser rejects them, so they would only fail
+# What the pipeline can read. .xlsx/.xls are deliberately absent: this
+# branch's parser rejects them, so they would only fail
 # later inside a worker.
 ALLOWED_EXTENSIONS = ('.docx', '.doc', '.pdf')
 

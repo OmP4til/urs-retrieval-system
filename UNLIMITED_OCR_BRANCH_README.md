@@ -62,7 +62,7 @@ cannot.
 | File | Purpose |
 |---|---|
 | [utils/unlimited_ocr_processor.py](utils/unlimited_ocr_processor.py) | `UnlimitedOCRProcessor` (weights, PDF/image parsing, DOCX comment pairing) and `RequirementStructurer` |
-| [app/main_ocr.py](app/main_ocr.py) | Streamlit app (renamed from `main_gemini.py`) |
+| [run_app.py](run_app.py) | Starts the API and the workers; the web app is in [frontend/](frontend/) |
 | [standalone_holistic_extraction_ocr.py](standalone_holistic_extraction_ocr.py) | CLI entry point — parses a document and writes to the database |
 | [tests/test_unlimited_ocr_extraction.py](tests/test_unlimited_ocr_extraction.py) | Verifies stage 2 with no weights needed; `--with-model` runs the full pipeline |
 | [requirements-unlimited-ocr.txt](requirements-unlimited-ocr.txt) | Extra deps pinned to Baidu's tested versions |
@@ -74,7 +74,8 @@ The root holds only entry points and configuration. Everything else has a home:
 
 | Folder | What goes there |
 |---|---|
-| [app/](app/) | Streamlit UI |
+| [api/](api/) | The HTTP layer (FastAPI) |
+| [frontend/](frontend/) | The React web app |
 | [utils/](utils/) | Importable library code — the only place the app imports from |
 | [tests/](tests/) | Automated verification. `test_*.py` lives **only** here, so a future `pytest` run collects exactly these and nothing else. |
 | [scripts/](scripts/) | One-off maintenance and debugging tools, run by hand. Named `check_*` / `fix_*` / `migrate_*` / `diagnose_*` — deliberately never `test_*`. |
@@ -120,8 +121,8 @@ python standalone_holistic_extraction_ocr.py "data/samples/G_URS Tablet Coating 
 python standalone_holistic_extraction_ocr.py "data/samples/G_URS Tablet Coating Machine 1.pdf" \
     --comments "Initial analysis"
 
-# Streamlit app
-streamlit run app/main_ocr.py
+# The web app and its workers (http://127.0.0.1:8000)
+python run_app.py
 ```
 
 ## Verified

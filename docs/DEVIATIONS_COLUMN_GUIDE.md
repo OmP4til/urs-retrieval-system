@@ -123,17 +123,17 @@ New Requirement,Category,Priority,Deviations,Has Match,Match Source,Similarity S
 
 💡 **Tip 3:** You can export at any time - even with partial edits
 
-💡 **Tip 4:** Use concise, clear language in your responses (500 char limit)
+💡 **Tip 4:** Use concise, clear language in your responses (up to 20,000 characters)
 
 💡 **Tip 5:** The CSV preserves all matching metadata (similarity scores, sources, etc.)
 
 ### Technical Details
 
-- **Component:** `st.data_editor` (Streamlit interactive table)
+- **Component:** an editable cell in the web app's result tables
 - **Disabled Columns:** All except "Deviations"
-- **Column Type:** TextColumn with 500 character limit
+- **Column Type:** Free text, up to 20,000 characters
 - **Export Format:** UTF-8 encoded CSV
-- **Auto-save:** Changes saved immediately on cell exit
+- **Auto-save:** Saved on the server about a second after typing stops, and when the cell is left
 
 ### Next Steps
 
