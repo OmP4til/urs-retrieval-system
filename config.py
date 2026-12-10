@@ -103,3 +103,23 @@ HISTORICAL_MATCH_THRESHOLD = float(os.getenv("HISTORICAL_MATCH_THRESHOLD", "0.60
 
 # Embedding cache entries held in memory (~4 KB each).
 EMBEDDING_CACHE_SIZE = int(os.getenv("EMBEDDING_CACHE_SIZE", "20000"))
+
+# --------------------------------------------------------------------------- #
+# API service (run_api.py). Bound to localhost by default: there is no login,
+# so it must only be reachable from a trusted network.
+# --------------------------------------------------------------------------- #
+API_HOST = os.getenv("API_HOST", "127.0.0.1")
+API_PORT = int(os.getenv("API_PORT", "8000"))
+
+# --------------------------------------------------------------------------- #
+# Uploads accepted by the API. Files wait here until a worker has processed
+# them, so this is not a temp directory: it must survive a restart. Not under
+# data/, which is for source data rather than runtime state, and gitignored.
+# --------------------------------------------------------------------------- #
+UPLOADS_DIR = Path(os.getenv("URS_UPLOADS_DIR", PROJECT_ROOT / "uploads"))
+MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "200"))
+
+# The built React app (npm run build in frontend/). The API serves it when it exists,
+# so one process answers both the pages and /api. During development the Vite dev
+# server (npm run dev) is used instead and this folder is not needed.
+FRONTEND_DIST = Path(os.getenv("URS_FRONTEND_DIST", PROJECT_ROOT / "frontend" / "dist"))

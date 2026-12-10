@@ -10,9 +10,9 @@ import numpy as np
 from typing import List, Dict, Any, Optional
 import psycopg2
 from psycopg2.extras import Json
-from sentence_transformers import SentenceTransformer
 from dotenv import load_dotenv
 
+from utils.embedding_model import get_embedding_model
 from utils.similarity import calibrate_from_distance, normalise_for_embedding
 from datetime import datetime
 
@@ -22,22 +22,10 @@ load_dotenv()
 HNSW_EF_SEARCH = int(os.getenv("HNSW_EF_SEARCH", "200"))
 
 
-def get_db_password() -> str:
-    """
-    Read the Postgres password from the environment.
-
-    Accepts POSTGRES_PASSWORD or DB_PASSWORD so existing .env files keep
-    working. There is deliberately no default - a credential committed to the
-    repository is a credential published to anyone who can read it.
-    """
-    password = os.getenv('POSTGRES_PASSWORD') or os.getenv('DB_PASSWORD')
-    if not password:
-        raise RuntimeError(
-            "Database password not set. Add POSTGRES_PASSWORD (or DB_PASSWORD) "
-            "to your .env file - see .env.example. It is intentionally not "
-            "hardcoded."
-        )
-    return password
+# get_db_password lives in utils.db_config so the API can use it without importing
+# this module, which loads the embedding model. Re-exported here for existing
+# callers (scripts import it from this module).
+from utils.db_config import get_db_password  # noqa: E402,F401
 
 
 class PostgresVectorStoreGemini:
@@ -51,9 +39,10 @@ class PostgresVectorStoreGemini:
             'password': get_db_password()
         }
         
-        # Initialize embedding model - using intfloat/e5-large-v2 for superior semantic understanding
-        # This model provides state-of-the-art semantic embeddings with 1024 dimensions
-        self.model = SentenceTransformer('intfloat/e5-large-v2')
+        # intfloat/e5-large-v2: 1024-dimension semantic embeddings. The process's one shared
+        # copy (utils/embedding_model.py): the semantic matcher uses the same object, rather
+        # than each loading 1.3 GB of its own.
+        self.model = get_embedding_model()
         print("PostgreSQL vectorstore initialized with intfloat/e5-large-v2 for meaning-based matching")
         
         # Test connection

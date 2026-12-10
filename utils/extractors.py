@@ -225,10 +225,13 @@ class IntelligentTextMatcher:
         self._meaning_validators = self._load_meaning_validators()
         
         try:
-            from sentence_transformers import SentenceTransformer
+            import sentence_transformers  # noqa: F401 - confirms the package is installed
             import numpy as np
             from sklearn.metrics.pairwise import cosine_similarity
-            self.model = SentenceTransformer(model_name)
+            from utils.embedding_model import get_embedding_model
+            # The process's one shared copy, also used by the vector store: see
+            # utils/embedding_model.py. Loading it again here doubled memory and load time.
+            self.model = get_embedding_model(model_name)
             print(f"Semantic matcher initialized with {model_name} for meaning-based matching")
         except ImportError as e:
             print(f"Required packages not available: {e}")

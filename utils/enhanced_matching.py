@@ -5,8 +5,9 @@ Significantly improves matching accuracy for URS requirements
 
 from typing import List, Dict, Any, Tuple
 import re
-from sentence_transformers import SentenceTransformer
 import numpy as np
+
+from utils.embedding_model import get_embedding_model
 
 class EnhancedSemanticMatcher:
     """
@@ -14,7 +15,7 @@ class EnhancedSemanticMatcher:
     """
     
     def __init__(self):
-        self.model = SentenceTransformer('intfloat/e5-large-v2')
+        self.model = get_embedding_model()    # the process's shared copy
         self.domain_keywords = self._load_domain_keywords()
         self.technical_patterns = self._load_technical_patterns()
         

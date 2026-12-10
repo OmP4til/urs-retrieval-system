@@ -35,3 +35,12 @@ psycopg2-binary>=2.9.10
 
 # --- Configuration ----------------------------------------------------------
 python-dotenv>=1.1.1
+
+# --- API and background jobs ------------------------------------------------
+# The job queue lives in PostgreSQL (procrastinate); no Redis or Celery. It uses
+# psycopg 3, alongside the psycopg2 above, which is only for the requirements DB.
+fastapi>=0.166.0
+uvicorn>=0.56.0
+python-multipart>=0.0.34       # file uploads (later endpoints)
+procrastinate>=3.12.0
+psycopg[binary,pool]>=3.3.10

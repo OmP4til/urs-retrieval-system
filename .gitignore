@@ -76,3 +76,12 @@ temp/.env
 
 # Streamlit secrets
 .streamlit/secrets.toml
+
+# Files uploaded through the API, waiting for a worker (runtime state)
+uploads/
+
+# Frontend (React). Dependencies and build output are not source.
+node_modules/
+frontend/coverage/
+# ...but this is source, not a Python virtualenv's lib/ (which the pattern above targets).
+!frontend/src/lib/

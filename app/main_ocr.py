@@ -18,11 +18,12 @@ from dotenv import load_dotenv
 import time
 from typing import List, Dict, Any
 
-# Import Gemini-specific components
+# Matching and comment formatting live in utils/ so they can be tested
+# and reused outside Streamlit.
 from utils.postgres_vectorstore_gemini import PostgresVectorStoreGemini
 from utils.extractors import extract_text_from_docx, extract_text_from_file
-from config import (MASTER_DB_THRESHOLD, POSTGRES_SEARCH_THRESHOLD,
-                    HISTORICAL_MATCH_THRESHOLD)
+from utils.comment_format import extract_clean_comments
+from utils.matching_service import match_requirements, count_other_documents_requirements
 
 # Import the Unlimited-OCR processor (this branch runs the local model only)
 try:
@@ -42,83 +43,6 @@ except ImportError:
 
 # Load environment variables from the parent directory
 load_dotenv(os.path.join(os.path.dirname(__file__), '..', '.env'))
-
-def extract_clean_comments(comments_data) -> List[Dict[str, str]]:
-    """
-    Extract clean, readable comments from various comment data formats.
-    Returns a list of comment dictionaries with 'text' and 'author' keys.
-    """
-    clean_comments = []
-    
-    if not comments_data:
-        return clean_comments
-        
-    try:
-        import json
-        import re
-        
-        # Handle string JSON format
-        if isinstance(comments_data, str):
-            try:
-                parsed_comments = json.loads(comments_data)
-            except json.JSONDecodeError:
-                # Try to extract comment_text using regex for malformed JSON
-                comment_matches = re.findall(r'"comment_text"\s*:\s*"([^"]*)"', comments_data)
-                author_matches = re.findall(r'"author"\s*:\s*"([^"]*)"', comments_data)
-                
-                for i, comment_text in enumerate(comment_matches):
-                    author = author_matches[i] if i < len(author_matches) else "Unknown"
-                    clean_comments.append({
-                        'text': comment_text,
-                        'author': author
-                    })
-                return clean_comments
-        else:
-            parsed_comments = comments_data
-            
-        # Handle structured dictionary format
-        if isinstance(parsed_comments, dict):
-            if 'comments' in parsed_comments:
-                # New structured format: {"count": N, "comments": [...]}
-                for comment in parsed_comments.get('comments', []):
-                    if isinstance(comment, dict):
-                        clean_comments.append({
-                            'text': comment.get('comment_text', comment.get('text', 'No comment text')),
-                            'author': comment.get('author', 'Unknown'),
-                            'type': comment.get('comment_type', 'response')
-                        })
-            else:
-                # Single comment dictionary
-                clean_comments.append({
-                    'text': parsed_comments.get('comment_text', parsed_comments.get('text', 'No comment text')),
-                    'author': parsed_comments.get('author', 'Unknown')
-                })
-        
-        # Handle list format
-        elif isinstance(parsed_comments, list):
-            for comment in parsed_comments:
-                if isinstance(comment, dict):
-                    clean_comments.append({
-                        'text': comment.get('comment_text', comment.get('text', 'No comment text')),
-                        'author': comment.get('author', 'Unknown'),
-                        'type': comment.get('comment_type', 'response')
-                    })
-                elif isinstance(comment, str):
-                    clean_comments.append({
-                        'text': comment,
-                        'author': 'Unknown'
-                    })
-                    
-    except Exception as e:
-        # Last resort: try to extract any readable text
-        text_content = str(comments_data)
-        if len(text_content) > 20:  # Only if there's substantial content
-            clean_comments.append({
-                'text': text_content[:200] + "..." if len(text_content) > 200 else text_content,
-                'author': 'Unknown'
-            })
-    
-    return clean_comments
 
 st.set_page_config(page_title="URS Response", layout="wide")
 
@@ -797,195 +721,39 @@ if uploaded_file is not None:
         if processing_mode == "Extract + Match Requirements":
             st.divider()
             st.subheader("Requirement Matching with Historical Data")
-            
-            with st.spinner("Comparing new requirements with Master Database and Historical data..."):
-                # LAYER 1: Check Master Database first (Excel)
-                master_db_matches = {}
-                if master_db:
-                    st.info("**Layer 1:** Checking the Master Database...")
-                    for req in requirements:
-                        # Use threshold 0.75 for Master DB - stricter for authoritative source
-                        # Ensures high-confidence semantic matches only
-                        match = master_db.search_requirement(req['text'], threshold=MASTER_DB_THRESHOLD)
-                        if match:
-                            master_db_matches[req['text']] = match
-                    
-                    if master_db_matches:
-                        st.success(f"Found {len(master_db_matches)} matches in Master Database!")
-                    else:
-                        st.info("No matches found in Master Database")
-                
-                # LAYER 2: Check Historical PostgreSQL Database
-                st.info("**Layer 2:** Checking historical data...")
-                
-                # Get ALL requirements from database for comparison
-                all_requirements = vectorstore.get_all_requirements()
-                
-                # Filter out the current file's requirements for historical comparison
-                historical_requirements = [
-                    req for req in all_requirements 
-                    if req.get('document_name', '') != filename
-                ]
-                
-                st.info(f"Found {len(historical_requirements)} historical requirements from other documents for comparison")
-                
-                # Create matching table data
-                matching_data = []
-                
-                # Search each new requirement against both databases
-                for req_idx, req in enumerate(requirements):
-                    try:
-                        req_text = req['text']
-                        
-                        # Layer 1 wins outright: the master database is the
-                        # authoritative source of agreed responses.
-                        if req_text in master_db_matches:
-                            master_match = master_db_matches[req_text]
-                            
-                            matching_data.append({
-                                'URS Requirement': req_text,
-                                'Category': req.get('category', 'Unknown'),
-                                'Priority': req.get('priority', 'Unknown'),
-                                'Matched Requirement': master_match['requirement'],
-                                'Match Source': f"Master DB ({master_match['deviation_id']})",
-                                'Historical Comments': master_match['response'],
-                                'Similarity Score': f"{master_match['similarity']:.2f}",
-                                'Has Match': 'Yes - Master DB',
-                                'Match Type': master_match['match_type']
-                            })
 
-                            # The master database is the authoritative source, so
-                            # this requirement is answered. Searching PostgreSQL
-                            # as well would add a second row for the same
-                            # requirement, putting it in two tables at once and
-                            # double-counting the totals.
-                            continue
-                        
-                        # Layer 2: only requirements the master database did not
-                        # answer reach the historical search.
-                        # Exclude this document in SQL. Doing it here rather than on
-                        # the results is what keeps an already-stored copy of the same
-                        # document from filling every slot with self-matches.
-                        search_results = vectorstore.search_similar_requirements(
-                            query=req_text,
-                            top_k=3,  # Get top 3 matches
-                            threshold=POSTGRES_SEARCH_THRESHOLD,
-                            exclude_document=filename
-                        )
-                        
-                        # DEBUG: Log search results
-                        if search_results:
-                            print(f"\nPostgreSQL search for: {req_text[:60]}...")
-                            print(f"   Found {len(search_results)} results")
-                            for i, res in enumerate(search_results, 1):
-                                print(f"   {i}. Score: {res.get('similarity_score', 0):.3f}, Doc: {res.get('document_name', 'Unknown')}, Match: {res.get('requirement', '')[:50]}...")
-                        
-                        # Find the best match from a different document
-                        best_match = None
-                        best_score = 0
-                        
-                        if search_results:
-                            # Same-document rows are already excluded in SQL.
-                            for result in search_results:
-                                score = result.get('similarity_score', 0)
-                                if score > best_score:
-                                    best_match = result
-                                    best_score = score
+            other_count = count_other_documents_requirements(vectorstore, filename)
+            st.info(f"Matching against the Master Database and {other_count} "
+                    f"historical requirements from other documents")
 
-                            if best_match:
-                                print(f"   [OK] Best match: {best_score:.3f} from '{best_match.get('document_name', '')}'")
-                        else:
-                            print(f"   [--] No search results returned from PostgreSQL")
-                        
-                        if best_match and best_score >= POSTGRES_SEARCH_THRESHOLD:
-                            # Check if the matched requirement has comments
-                            matched_comments = ""
-                            
-                            # Get the full requirement data to check for comments
-                            full_matched_req = None
-                            for hist_req in historical_requirements:
-                                if hist_req['requirement'] == best_match['requirement']:
-                                    full_matched_req = hist_req
-                                    break
-                            
-                            if full_matched_req:
-                                comments_data = full_matched_req.get('comments')
-                                if comments_data:
-                                    try:
-                                        # Parse comments properly using the extract_clean_comments function
-                                        clean_comments = extract_clean_comments(comments_data)
-                                        
-                                        if clean_comments:
-                                            # Format comments nicely with full text (not truncated)
-                                            comment_texts = []
-                                            for comment in clean_comments[:3]:  # Show up to 3 comments
-                                                text = comment.get('text', '')
-                                                author = comment.get('author', 'Unknown')
-                                                if text:
-                                                    # Show full comment text, not truncated
-                                                    comment_texts.append(f"[{author}] {text}")
-                                            
-                                            matched_comments = " | ".join(comment_texts)
+            progress_bar = st.progress(0.0, text="Layer 1: checking the Master Database...")
 
-                                            
-                                            if len(clean_comments) > 3:
-                                                matched_comments += f" ... (+{len(clean_comments) - 3} more)"
-                                        else:
-                                            matched_comments = "No comments"
-                                    except Exception as e:
-                                        matched_comments = f"Error parsing: {str(e)[:50]}"
-                            
-                            matching_data.append({
-                                'URS Requirement': req_text,
-                                'Category': req.get('category', 'Unknown'),
-                                'Priority': req.get('priority', 'Unknown'),
-                                'Matched Requirement': best_match['requirement'],
-                                'Match Source': best_match.get('document_name', 'Unknown'),
-                                'Historical Comments': matched_comments or 'No comments',
-                                'Similarity Score': f"{best_score:.2f}",
-                                'Has Match': 'Yes - PostgreSQL',
-                                'Match Type': 'semantic'
-                            })  
-                        else:
-                            # No match found in either database
-                            matching_data.append({
-                                'URS Requirement': req_text,
-                                'Category': req.get('category', 'Unknown'),
-                                'Priority': req.get('priority', 'Unknown'),
-                                'Matched Requirement': 'No historical match found',
-                                'Match Source': '-',
-                                'Historical Comments': '-',
-                                'Similarity Score': '0.00',
-                                'Has Match': 'No',
-                                'Match Type': '-'
-                            })
-                        
-                    except Exception as e:
-                        # Add error entry
-                        matching_data.append({
-                            'URS Requirement': req['text'],
-                            'Category': req.get('category', 'Unknown'),
-                            'Priority': req.get('priority', 'Unknown'),
-                            'Matched Requirement': f'Search error: {str(e)[:50]}',
-                            'Match Source': 'Error',
-                            'Similarity Score': '0.00',
-                            'Has Match': 'Error'
-                        })
-            
+            def _on_progress(stage, done, total):
+                if stage == "master":
+                    progress_bar.progress(done / max(total, 1) * 0.5,
+                                          text=f"Layer 1: Master Database {done}/{total}")
+                else:
+                    progress_bar.progress(0.5 + done / max(total, 1) * 0.5,
+                                          text=f"Layer 2: historical data {done}/{total}")
+
+            report = match_requirements(requirements, filename,
+                                        master_db=master_db, vectorstore=vectorstore,
+                                        progress=_on_progress)
+            progress_bar.empty()
+
+            if master_db:
+                st.success(f"Found {len(report.deviation)} matches in Master Database!")
+
+            # Table data in the column names the tables and CSV exports use.
+            matching_data = [row.to_display_dict() for row in report.rows]
+            deviation_list_data = [row.to_display_dict() for row in report.deviation]
+            historical_matches_data = [row.to_display_dict() for row in report.historical]
+            no_match_data = [row.to_display_dict() for row in report.no_match]
+            total_requirements = report.total
+
             # Display the matching table - Split into 3 tables
             if matching_data:
                 import pandas as pd
-                
-                # Separate data into three categories
-                deviation_list_data = [x for x in matching_data if x.get('Has Match', '').startswith('Yes - Master DB')]
-                historical_matches_data = [x for x in matching_data if x.get('Has Match', '') == 'Yes - PostgreSQL' and float(x.get('Similarity Score', '0.0')) >= HISTORICAL_MATCH_THRESHOLD]
-                no_match_data = [x for x in matching_data if x.get('Has Match', '') == 'No' or (x.get('Has Match', '') == 'Yes - PostgreSQL' and float(x.get('Similarity Score', '0.0')) < HISTORICAL_MATCH_THRESHOLD)]
-                
-                # Count requirements, not table rows. Each requirement produces
-                # exactly one row now that the layers partition, but counting
-                # the source list keeps this honest either way.
-                total_requirements = len(requirements)
-                
                 # Display summary
                 col1, col2, col3, col4 = st.columns(4)
                 with col1:
