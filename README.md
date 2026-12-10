@@ -105,6 +105,72 @@ matches in one pass.
 The master database is `data/master_database.xlsm` (sheet `Master_DB`); point
 `MASTER_DB_PATH` at a different workbook if needed.
 
+## API and background workers
+
+The React frontend (in progress) talks to a FastAPI service. Anything slow runs
+as a background job in PostgreSQL, so a browser refresh or a crashed worker does
+not lose work. See [docs/API_CONTRACT.md](docs/API_CONTRACT.md) for the endpoints.
+
+One-time setup (creates the `urs_jobs` database; it never touches the
+requirements database):
+
+```powershell
+python scripts/migrate_jobs_schema.py
+```
+
+Then run the API and the workers you need, each in its own terminal:
+
+```powershell
+python run_api.py                    # http://127.0.0.1:8000  (docs at /docs)
+python run_worker.py ingest          # reads uploaded .docx and .doc files
+python run_worker.py match           # matches stored documents against the history
+python run_worker.py maintenance     # requeues jobs whose worker crashed (always run this)
+python run_worker.py ocr             # reads uploaded PDFs with the OCR model (slow; only if needed)
+```
+
+Each worker process holds one embedding model (about 1.3 GB), shared by everything in
+that process, and `ocr` adds the multi-GB OCR model, so start only what you need.
+
+Use these scripts rather than a bare `uvicorn`: on Windows the default event
+loop cannot drive the job queue's async database driver, and `uvicorn` alone hangs
+at startup. The API has no login yet and listens on localhost only.
+
+Try it:
+
+```powershell
+curl http://127.0.0.1:8000/api/documents
+curl -X POST http://127.0.0.1:8000/api/documents -F "file=@My URS.docx" -F mode=match
+curl http://127.0.0.1:8000/api/jobs/<job_id>/result
+```
+
+Reviewers' responses in the result tables are saved on the server as they type and
+shared live with everyone viewing the same document; if two people edit the same
+response, each is shown the other's version and chooses which to keep. There is no
+login, so each person types a display name that is shown beside what they save.
+Every version is kept: a **History** button on a saved response lists who wrote what, and
+**Restore this version** brings an overwritten answer back (as a new version, so nothing
+is ever rewritten).
+
+Uploaded files wait in `uploads/` (override with `URS_UPLOADS_DIR`) until a worker
+has read them; the limit is `MAX_UPLOAD_MB` (default 200).
+
+## Web app (React)
+
+The React front end lives in [frontend/](frontend/). Build it once and the API serves
+it, so one address does everything:
+
+```powershell
+cd frontend
+npm install
+npm run build
+cd ..
+python run_api.py                    # open http://127.0.0.1:8000
+```
+
+For front-end work, `npm run dev` serves it on http://localhost:5173 with hot
+reload and forwards `/api` to the API on port 8000. `npm run check` runs the
+typecheck, linter, formatter check and tests. Conventions are in [CLAUDE.md](CLAUDE.md).
+
 ## Command line
 
 ```powershell

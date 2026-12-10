@@ -6,9 +6,11 @@ Rules for where things live in this repository. Follow them when adding files.
 
 | Location | What belongs there | What does not |
 |---|---|---|
-| **root** | Entry points you run directly, plus configuration: `config.py`, `requirements*.txt`, `README.md`, `.env.example`, and CLI scripts such as `standalone_holistic_extraction_ocr.py` | Anything you would not run or edit as configuration |
+| **root** | Entry points you run directly, plus configuration: `config.py`, `requirements*.txt`, `README.md`, `.env.example`, and CLI scripts such as `standalone_holistic_extraction_ocr.py`, `run_api.py` and `run_worker.py` | Anything you would not run or edit as configuration |
 | **`app/`** | The Streamlit UI | Business logic that could be unit-tested — put that in `utils/` |
-| **`utils/`** | Importable library code. The only package `app/` and the CLIs import from | Scripts meant to be executed directly |
+| **`api/`** | The HTTP layer only: routes, response schemas, the app factory. Each endpoint validates input, calls into `utils/`, and returns JSON | Business logic, SQL, or model loading — put that in `utils/` |
+| **`frontend/`** | The React app (TypeScript, Vite). Everything in it follows the structure and rules in *The frontend* below | Python, or hand-written files in `frontend/dist/` (build output) |
+| **`utils/`** | Importable library code. The only package `app/`, `api/`, the workers and the CLIs import from | Scripts meant to be executed directly |
 | **`tests/`** | Automated verification. **All** `test_*.py` files | Manual/one-off tools |
 | **`scripts/`** | One-off maintenance and debugging tools, run by hand: DB checks, migrations, diagnostics | Anything the app imports at runtime |
 | **`docs/`** | Reference and historical documentation | The branch README, which stays at the root |
@@ -66,3 +68,89 @@ missing, as `get_db_password()` does. `.env` is gitignored; document new keys in
 no shared backend switch. Do not add Gemini code to the OCR branch or vice
 versa. They share the `urs_gemini` database schema on purpose, so the two
 extraction approaches can be compared on the same documents.
+
+## The API and its workers
+
+The API (`api/`, started by `run_api.py`) and the workers (`run_worker.py`) are
+separate processes. They share code through `utils/` and nothing else.
+
+- **The API process never loads a model.** `utils.postgres_vectorstore_gemini`
+  and `utils.master_database` load the embedding model, so `api/` must not import
+  them, directly or through another module. Light modules
+  (`utils.repository`, `utils.job_store`, `utils.db_config`,
+  `utils.matching_service`) are the API's data access. Anything slow is a job:
+  the endpoint enqueues it and a worker does the work.
+- **One embedding model per process.** Get it with
+  `utils.embedding_model.get_embedding_model()`; never construct `SentenceTransformer`
+  yourself. Each module that did so held its own 1.3 GB copy (a match worker held
+  two). The shared one is loaded once, even when threads ask at the same moment, and
+  its `encode` is locked because the fast tokenizers fail if two threads use them at
+  once. `tests/test_embedding_model.py` fails if anything else builds a model.
+- **Start the API with `run_api.py`, never a bare `uvicorn`.** On Windows the
+  default event loop cannot drive async psycopg, and a plain `uvicorn` hangs at
+  startup. The same applies to workers: use `run_worker.py`.
+- **Jobs must be safe to run twice.** A crashed worker's job is requeued by the
+  maintenance worker and restarts from the beginning. Write results with an
+  upsert, never a bare insert.
+- **Everything the API owns lives in its own database** (`JOBS_DB`, default `urs_jobs`):
+  the job queue, job progress and results, reviewers' responses and their history.
+  Created by `scripts/migrate_jobs_schema.py`. The response history is append-only:
+  never update or delete its rows. Never add tables to the shared
+  requirements database from the API.
+
+## The frontend
+
+`frontend/` is a React 19 + TypeScript app built with Vite. Run `npm run check` in
+that folder before committing: it runs the typecheck, ESLint, Prettier and the
+tests, and all four must pass. The API serves the build (`npm run build`), so one
+process answers the pages and `/api`.
+
+**Structure.** Code is grouped by what it is for, then by feature:
+
+```
+frontend/src/
+  app/          wiring only: providers, router, the not-found page
+  api/          the ONLY code that talks to the server: types, client, one file per resource
+  features/     one folder per screen area: upload, jobs, matches, documents
+    <feature>/    its pages, components, hooks and helpers, plus an index.ts (its public face)
+  components/   shared building blocks
+    ui/           buttons, cards, progress bars: no knowledge of the app's data
+    layout/       the app shell, header, navigation
+  hooks/        hooks used by more than one feature
+  lib/          pure functions (csv, formatting, storage): no React, no DOM unless it says so
+  styles/       design tokens and base styles
+  test/         test setup, fixtures, fakes
+```
+
+**Rules.** Those marked *(lint)* fail `npm run check`; the rest are conventions that
+review has to catch, so follow them anyway.
+
+- **Only `src/api/` calls `fetch`** *(lint)*. Components and hooks call the functions it exports,
+  so URLs, errors and parsing live in one place.
+- **Features are independent** *(lint)*. A feature may import another only through its
+  `index.ts`, never its internals. Shared things go in `components/`, `hooks/`, `lib/`
+  or `api/`.
+- **The Rules of Hooks and effect dependencies** *(lint)* are errors, as is state set
+  synchronously inside an effect. Derive values during render instead of storing them;
+  use effects only to synchronise with something outside React (the event stream, the
+  document title).
+- **No `any`, no non-null `!`, no floating promises**, and exhaustive `switch`es on
+  unions *(lint)*. Type the server's shapes in `api/types.ts`, mirroring `api/schemas.py`.
+- **Accessibility** *(lint, in part: `jsx-a11y` checks labels, alt text and roles)*. Beyond
+  that, by hand: a scrolling region is focusable and named, status changes are announced, and colour
+  is never the only signal.
+- **One component per file**, named export, props typed. A component with logic
+  worth testing keeps the logic in a hook or a `lib/` function.
+- **Styles are CSS Modules** next to the component, using the tokens in
+  `styles/tokens.css`. No inline colours or magic numbers.
+- **Tests sit next to what they test** (`X.test.ts(x)`). Logic gets unit tests;
+  components are tested by what a user sees and does (Testing Library), not by their
+  internals. Component tests that need a DOM begin with `// @vitest-environment jsdom`.
+- **Import with the `@/` alias** (`@/lib/csv`), not long relative paths. Imports of
+  CSS are fine relatively.
+- **Version pins:** ESLint is pinned to 9 and TypeScript to 6.0 because
+  `typescript-eslint` and `eslint-plugin-jsx-a11y` do not yet support ESLint 10 or
+  TypeScript 7. Upgrade them together when the plugins do.
+
+Local setup: `cd frontend && npm install`, then `npm run dev` (http://localhost:5173,
+proxying `/api` to the API on :8000) or `npm run build` for the API to serve.

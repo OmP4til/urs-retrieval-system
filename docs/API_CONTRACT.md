@@ -1,0 +1,355 @@
+# URS Response - API contract (draft)
+
+The contract between the React frontend and the Python backend. It is the
+target for phases 2 and 3 of the move off Streamlit, written down now so the
+shapes are agreed before either side is built.
+
+**Status legend:** *built* means the endpoint is implemented in `api/` and tested,
+including against the real databases; *exists* means the shape is implemented
+in `utils/`; *new* means it still needs building.
+
+Run it with `python run_api.py` and `python run_worker.py match` /
+`python run_worker.py maintenance` (see the README). Ids are integers.
+
+## Principles
+
+- The API is thin. All matching, parsing and comment logic stays in `utils/`;
+  an endpoint calls it and returns JSON.
+- **Anything slow is a job.** Parsing, OCR, embedding and matching can take
+  minutes, so they never run inside a request. A request creates a job and
+  returns at once; the browser follows the job and survives a refresh.
+- **Documents are identified by id, never by filename.** Two users uploading a
+  file with the same name must not collide, and `LIKE %name%` lookups go away.
+- No endpoint deletes the whole library. Destructive actions are per document
+  and need an admin role.
+
+## Resources
+
+### Documents
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/documents` | Upload a file (multipart: `file`, `mode`, `force`). Returns `202 {document_id, job_id, existing}`; see *Uploading* below. *built* |
+| `GET` | `/api/documents` | List stored documents with requirement counts. *built* |
+| `GET` | `/api/documents/{id}/requirements` | Requirements with their parsed comments. Query: `only_commented`, `limit` (1-1000, default 100), `offset`. 404 for an unknown document. *built* |
+| `POST` | `/api/documents/{id}/match` | Queue a match of an already-stored document. Returns `202 {job_id}`. *built* |
+| `DELETE` | `/api/documents/{id}` | Remove one document. Left out of v1 (no login, so no admin to restrict it to). *new* |
+
+### Uploading
+
+`POST /api/documents` takes a multipart form: `file`, `mode` and `force`.
+
+| `mode` | What the job does |
+|---|---|
+| `match` (default) | Reads the file, stores its requirements, then queues a match job. |
+| `store` | Reads the file and stores its requirements. |
+| `comments` | Reads the reviewers' comments and stores nothing; the result lists them. |
+
+The request returns at once with a job to follow, and a worker reads the file.
+A `.docx` goes to the `extract` queue, a `.doc` to `convert` and a PDF to `ocr`,
+so a slow scanned PDF never holds up a Word document.
+
+```json
+{ "document_id": null, "job_id": 15, "existing": false, "message": null }
+```
+
+- **`document_id` is `null` for a new file.** A document's id comes from its
+  stored rows, so it exists only once the job has saved them. Read it from the
+  job's result.
+- **A file whose name is already stored is not read again** unless `force` is
+  set, as in the Streamlit app. `match` goes straight to matching the stored
+  copy (the job is a match job); `store` returns `200` with `job_id: null`.
+  `comments` always reads the file. `force` reads it again.
+- **Saving is safe to repeat.** Re-reading a stored document skips the
+  requirements already saved (`added: 0, skipped: 331`), so `force` and a crash
+  recovery never duplicate rows.
+
+Refused before anything is queued, with nothing saved:
+
+| Status | When |
+|---|---|
+| `400` | no usable file name, or an empty file |
+| `413` | larger than `MAX_UPLOAD_MB` (default 200 MB), cut off while streaming |
+| `415` | not `.docx`, `.doc` or `.pdf` (Excel gets its own message: this branch cannot read it), or the content does not look like its extension |
+| `422` | unknown `mode`, or no file |
+
+Accepted files are saved as `uploads/<random id>/source.<ext>`; the name the user
+gave is kept only as the document's name, never as a path. The file is deleted
+when the job succeeds and kept when it fails, so a retry still has it.
+
+Result of a saving job (`GET /api/jobs/{id}/result`):
+
+```json
+{
+  "mode": "match",
+  "document": { "id": 6032, "name": "GLATT copy.docx" },
+  "extracted": 331, "added": 331, "skipped": 0,
+  "with_comments": 90, "total_comments": 97,
+  "by_category": { "control": 142, "safety": 26, "...": 0 },
+  "by_priority": { "critical": 159, "medium": 90, "...": 0 },
+  "match_job_id": 17
+}
+```
+
+`match_job_id` is present in `match` mode: follow that job for the three tables.
+In `comments` mode the result is `{mode, document, commented_requirements,
+total_comments, authors}`.
+
+Verified on the real data: a copy of the GLATT sample uploaded under a new name
+was read with Docling (331 requirements, 97 comments paired - the figures
+`HOW_IT_WORKS.md` records), stored, and matched: 9 in the master database, 322
+in the history (all at similarity 0.98 or above), none unmatched.
+
+**Document ids (interim).** The requirements table has no documents table, so a
+document's id is the smallest `requirements.id` among its rows - the same `id`
+`get_all_documents` already reports. Documents are looked up by exact name, never
+`LIKE`. A real documents table would change the id, so it is deferred until the
+shared schema can be changed deliberately.
+
+### Health
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/health` | `{status: "ok" \| "degraded", requirements_db, jobs_db}`. *built* |
+
+### Jobs
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/jobs/{id}` | Current state. *built* |
+| `GET` | `/api/jobs/{id}/result` | The finished job's result (for a match job, the report below). `409` while queued or running, `404` if it failed or does not exist. *built* |
+| `GET` | `/api/jobs/{id}/events` | Server-sent events: a `progress` event whenever the state changes, then `done` or `failed`, then the stream closes. *built* |
+
+```json
+{
+  "id": 8,
+  "queue": "match",
+  "task": "match_document",
+  "document_id": 5113,
+  "status": "running",
+  "stage": "historical",
+  "done": 112,
+  "total": 331,
+  "error": null
+}
+```
+
+`status`: `queued` | `running` | `succeeded` | `failed` | `cancelled`.
+`stage`: `parsing` | `structuring` | `comments` | `storing` (upload jobs),
+`master` | `historical` (match jobs), or `failed` when `error` is set. Upload jobs
+also report `document_name` and `mode`; match jobs report `document_id`.
+
+`stage`, `done` and `total` are the values `match_requirements` reports through
+its `progress(stage, done, total)` callback. `error` is `"ExceptionType: message"`
+for a failed job. Progress is written at most twice a second, always including
+the final step, so a stream may skip intermediate counts.
+
+### Matches
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/jobs/{id}/result` | The three result tables of a match job. *built* (above) |
+| `GET` | `/api/documents/{id}/matches` | The latest result for a document, without knowing the job id. *new* |
+| `GET` | `/api/documents/{id}/matches/export?table=deviation\|historical\|no_match\|all` | CSV download. *new* |
+
+The result body is `MatchReport.to_dict()` plus the document it was run for.
+Verified on the real data: the 331-requirement GLATT document returns
+`total 331, deviation 9, historical 142, no_match 180` through the API, the same
+as the Streamlit app, including after a worker crash and recovery.
+
+```json
+{
+  "document": { "id": 5113, "name": "URS Coating Machine Rev 1 - GLATT comments 03092025.docx" },
+  "counts": { "total": 331, "deviation": 9, "historical": 142, "no_match": 180 },
+  "deviation":  [ MatchRow, ... ],
+  "historical": [ MatchRow, ... ],
+  "no_match":   [ MatchRow, ... ]
+}
+```
+
+`MatchRow` (`utils/matching_service.py`) *exists*:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `requirement` | string | The URS requirement text |
+| `requirement_id` | number \| null | The stored requirement's row id, which a response is saved against. Null only for requirements that did not come from the database |
+| `category`, `priority` | string | From extraction; `"Unknown"` if absent |
+| `layer` | `"master"` \| `"historical"` \| `"none"` | Which source produced the candidate |
+| `accepted` | bool | Whether it cleared the threshold. A `historical` row with `accepted: false` sits in `no_match` |
+| `matched_requirement` | string | The candidate's text |
+| `match_source` | string | `"Master DB (DEV-12)"`, or the source document's name |
+| `comments` | string | The master response, or the matched row's comments |
+| `similarity` | number 0-1 | Calibrated score |
+| `match_type` | string | `exact`, `semantic`, ... |
+| `deviation_id` | string \| null | Master database id |
+| `error` | string \| null | Set when matching this requirement failed |
+
+Each requirement appears in exactly one table, so the three counts always sum
+to `total`. A row with an `error` is listed under `no_match`, never dropped.
+
+### Responses (what reviewers write)
+
+Streamlit never saved these - edits lived only in the browser and the CSV. They are
+now saved on the server, which is what lets several people work on one document.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/documents/{id}/responses` | Every response saved against the document's requirements. *built* |
+| `PUT` | `/api/documents/{id}/responses/{requirement_id}` | Save one. Body: `{text, based_on_version, author?}`. *built* |
+| `GET` | `/api/documents/{id}/responses/{requirement_id}/history` | Every saved version, newest first. Query: `limit` (1-200, default 50). 404 as for `PUT`. *built* |
+
+A response belongs to a **stored requirement**, not to one match run, so it shows on
+the same requirement in every later match of the document. Each has a `version`,
+which starts at 1 and goes up with every save, plus the `author` and `updated_at`:
+
+```json
+{ "requirement_id": 6015, "document_id": 5953, "text": "...", "author": "Asha",
+  "version": 3, "updated_at": "2026-12-10T11:02:56+05:30" }
+```
+
+**Concurrent editing.** `based_on_version` is the version the reviewer was looking
+at (0 if nothing was saved). The save is one conditional SQL statement, so it
+succeeds only if that is still the stored version; otherwise nothing is written and
+the answer is `409` with what is stored now, for the client to show:
+
+```json
+{ "detail": "Asha saved a newer version first.", "current": { "...": "the stored response" } }
+```
+
+Two saves racing for the same version cannot both win (verified with 16 simultaneous
+connections). The React app shows both versions and lets the reviewer keep theirs or
+take the other.
+
+| Status | When |
+|---|---|
+| `200` | Saved; the body is the response, at its new version |
+| `404` | Unknown document, or a requirement that is not part of it |
+| `409` | A newer version exists (or the response being updated no longer exists) |
+| `422` | `text` over 20,000 characters, `author` over 100, or a missing/negative version |
+
+`text` may be empty: clearing a response is a save, distinct from never having
+written one. `author` is a self-declared display name (no login): control characters
+become spaces and runs of whitespace collapse; blank means none.
+
+Responses live in the job queue database (`urs_jobs.requirement_responses`), never
+in the shared requirements database.
+
+**History.** Every successful save also appends a row to
+`requirement_response_history`, in the same transaction, so a version is in the
+history exactly when it was saved. A refused save writes nothing, and nothing ever
+edits or deletes a history row, so an answer that was overwritten can always be read
+back:
+
+```json
+[ { "requirement_id": 6015, "version": 3, "text": "Ben: no NDA is needed.", "author": "Ben", "saved_at": "..." },
+  { "requirement_id": 6015, "version": 2, "text": "Asha: NDA wording agreed.", "author": "Asha", "saved_at": "..." } ]
+```
+
+There is no "restore" endpoint: restoring is saving the old text again, with
+`based_on_version` set to the current version. That adds a new version on top, so the
+usual version rule applies, the history stays a faithful record, and a restore can
+itself be undone. Responses saved before history existed have only their current
+version on record (added by the migration, once).
+
+Verified against real PostgreSQL: when the history insert is forced to fail, the save
+does not happen and nothing is announced; 16 racing saves produce one winner and
+exactly one extra history row. In the browser, an answer Ben overwrote was restored
+by Asha from the history, and Ben's page showed the restore without a reload.
+
+### Master database statistics
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/master-database` | Row counts of the master workbook (`get_statistics`). *new*. Not built yet: `MasterDatabase` loads the embedding model in its constructor, so the API cannot use it as is. This needs a model-free way to read the workbook's counts. |
+
+### Live updates
+
+| Method | Path | Purpose |
+|---|---|---|
+| `WS` | `/api/documents/{id}/live` | Pushes a message whenever anyone saves a response on the document. *built* |
+
+```json
+{ "type": "response_saved", "document_id": 5953, "response": { "...": "the saved response" } }
+{ "type": "resync" }
+```
+
+`resync` means events may have been missed (the server's database listener
+reconnected), so the client should refetch the list. Nothing is expected from the
+client. An unknown document is refused at the handshake (close code 4404), and a
+client that falls more than 200 events behind is disconnected (1013) and should
+reconnect and refetch.
+
+How it works: a save sends `pg_notify('response_saved')` in the same transaction as the
+write, so only committed saves are announced, and the payload is ids and a version (a
+notification is limited to 8 kB; a response can be longer). Each API process listens
+and pushes the full response to its connected browsers, so a save through any process
+reaches every browser, with no Redis. If that listener's connection drops, it
+reconnects with backoff and tells every client to resync. The React app reconnects the
+same way and shows "Reconnecting" while the socket is down.
+
+Verified against real PostgreSQL and two browser tabs: another reviewer's save appeared
+on an open page in about 0.4 s; after stopping and restarting the API, both the page
+and the database listener recovered by themselves and the next save arrived.
+
+## Decisions
+
+| Question | Decision | Consequence |
+|---|---|---|
+| Authentication | **None for now** | No verified identity, so no real "admin" role. `author` is a self-declared display name the browser sends, not proof of who wrote it. Destructive endpoints (`DELETE /api/documents/{id}`) are left out of v1 or sit behind a config flag. The service must only listen on a trusted network. |
+| Realtime | **Live updates** | The WebSocket above. Postgres `LISTEN/NOTIFY` fans events out to every API process, so no extra service is needed. |
+| Job queue | **Postgres-backed queue** | Jobs live in a table and workers claim them with `SELECT ... FOR UPDATE SKIP LOCKED`. No new service, and it runs natively on Windows. See the queue note below. |
+| Scale and host | **Small team, one Windows PC** | Word COM for `.doc` conversion keeps working. One machine, so the OCR and embedding workers share its CPU and RAM. |
+
+### Queue note
+
+- **Why Postgres and not Celery + Redis.** The queue is for a handful of jobs
+  that each run for minutes, so throughput is irrelevant. Postgres is already
+  running; Redis has no native Windows build and Celery does not officially
+  support Windows. A job is created in the same transaction as its document
+  row, so neither can exist without the other, and jobs survive a restart.
+- **Queues and workers.** One queue per kind of work: `extract` (.docx),
+  `convert` (.doc, Word COM is one-at-a-time), `ocr` (PDFs; a single OCR model
+  copy, ~7.6 GB of RAM on CPU, minutes per page), `match` and `maintenance`.
+  Workers (`run_worker.py <name>`): `ingest` serves `extract` and `convert`,
+  `ocr`, `match` and `maintenance`, each running one job at a time. Each worker
+  process that stores or matches holds one embedding model (~1.3 GB), shared by
+  everything in it (`utils/embedding_model.py`; the match worker used to hold two
+  copies, which cost about 1.2 GB and 4 s of start-up). Start only the workers you
+  need - `ocr` only if scanned PDFs are expected.
+- **Implementation: `procrastinate` 3.x.** Chosen after a spike on this Windows
+  PC (Python 3.13, PostgreSQL 16.10). It uses `psycopg` 3 alongside the
+  existing `psycopg2`; the two do not interfere. The spike showed:
+  - Workers run natively on Windows. A queue's concurrency limit is honoured
+    (`ocr` never ran more than 1 job, `match` never more than 2), and queues
+    run alongside each other.
+  - A job starts about 0.7 s after enqueue (wake-up by notification, not
+    polling), and progress sent with `pg_notify` from worker threads reaches a
+    listener.
+  - A document row and its job can be written in one transaction through the
+    `procrastinate_defer_jobs_v2` SQL function: a rollback leaves neither, a
+    commit leaves both.
+- **Event loop on Windows.** Async `psycopg` refuses Windows' default
+  `ProactorEventLoop`. A plain `uvicorn` start hangs at startup because the
+  connection pool never connects. The API is therefore started from
+  `run_api.py`, which runs uvicorn with `loop="none"` inside
+  `asyncio.run(..., loop_factory=asyncio.SelectorEventLoop)`. Verified. The
+  `procrastinate worker` command handles this itself.
+- **Stuck jobs are not recovered automatically.** A worker records a
+  heartbeat. When a worker is killed mid-job, its job stays `doing`
+  indefinitely, even with a fresh worker running. `get_stalled_jobs()` finds
+  it by heartbeat and `retry_job()` requeues it (verified: the job finished on
+  a new worker with `attempts=2`), so a periodic `recover_stalled` task in the
+  `maintenance` queue does exactly that every minute.
+- **Jobs must be safe to run twice.** A recovered job restarts from the
+  beginning. Saving requirements already skips duplicates per document. Long
+  OCR jobs should checkpoint per page so a crash does not repeat finished
+  pages (later work).
+- **No graceful stop on Windows.** procrastinate skips signal handling there,
+  so stopping a worker looks like a crash and goes through the recovery path.
+- **Progress today.** Workers write `stage`, `done` and `total` to a
+  `job_progress` row and `pg_notify` as well. The SSE endpoint polls the row
+  once a second for now; switching it to the `LISTEN` side needs no change to
+  workers.
+- **Progress.** Workers write `stage`, `done` and `total` to the job row and
+  `NOTIFY` on the job's channel; the API forwards that to the SSE and
+  WebSocket streams.
