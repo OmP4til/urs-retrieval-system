@@ -1,0 +1,37 @@
+.metric {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--grey-4);
+  border-left: 4px solid var(--grey-2);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+}
+
+.red {
+  border-left-color: var(--red);
+}
+
+.green {
+  border-left-color: var(--green);
+}
+
+.blue {
+  border-left-color: var(--blue);
+}
+
+.label {
+  color: var(--grey-1);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.value {
+  font-size: 1.8rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.hint {
+  margin-top: var(--space-1);
+  color: var(--grey-1);
+  font-size: 0.8rem;
+}

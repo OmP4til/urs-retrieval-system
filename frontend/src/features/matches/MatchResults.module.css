@@ -1,0 +1,41 @@
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
+}
+
+.caption {
+  margin-top: var(--space-3);
+  color: var(--grey-1);
+  font-size: 0.9rem;
+}
+
+.notice {
+  margin-top: var(--space-4);
+}
+
+.exportAll {
+  margin-top: var(--space-7);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--grey-4);
+}
+
+.exportAll p {
+  margin: var(--space-1) 0 var(--space-3);
+  color: var(--grey-1);
+}
+
+.collab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+}

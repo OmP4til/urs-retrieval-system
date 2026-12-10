@@ -1,0 +1,15 @@
+/**
+ * Cache keys for server data, defined once. React Query matches keys by value, so
+ * a typo here would silently split one cache entry into two.
+ */
+export const queryKeys = {
+  health: ['health'] as const,
+  documents: ['documents'] as const,
+  requirements: (documentId: number, onlyCommented: boolean) =>
+    ['documents', documentId, 'requirements', { onlyCommented }] as const,
+  responses: (documentId: number) => ['documents', documentId, 'responses'] as const,
+  responseHistory: (documentId: number, requirementId: number) =>
+    ['documents', documentId, 'responses', requirementId, 'history'] as const,
+  job: (jobId: number) => ['jobs', jobId] as const,
+  jobResult: (jobId: number) => ['jobs', jobId, 'result'] as const,
+}

@@ -1,0 +1,10 @@
+.stage {
+  margin-bottom: var(--space-3);
+  font-weight: 600;
+}
+
+.hint {
+  margin-top: var(--space-3);
+  color: var(--grey-1);
+  font-size: 0.88rem;
+}

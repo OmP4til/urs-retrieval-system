@@ -1,0 +1,22 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--grey-1);
+  font-size: 0.85rem;
+}
+
+.dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--grey-3);
+}
+
+.live {
+  background: var(--green);
+}
+
+.reconnecting {
+  background: var(--amber);
+}

@@ -1,0 +1,98 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+
+import { Button, Card, EmptyState, ErrorBanner, Spinner } from '@/components/ui'
+import { useDocumentTitle } from '@/hooks/useDocumentTitle'
+import { pluralize } from '@/lib/format'
+
+import styles from './DocumentsPage.module.css'
+import { useDocuments } from './useDocuments'
+
+export function DocumentsPage() {
+  useDocumentTitle('Documents')
+  const documents = useDocuments()
+  const [search, setSearch] = useState('')
+
+  const needle = search.trim().toLowerCase()
+  const visible = (documents.data ?? []).filter((doc) => doc.name.toLowerCase().includes(needle))
+  const totalRequirements = (documents.data ?? []).reduce(
+    (sum, doc) => sum + doc.requirement_count,
+    0,
+  )
+
+  return (
+    <div className={styles.page}>
+      <div>
+        <h1>Documents</h1>
+        <p className={styles.lead}>
+          Every document that has been processed. Their requirements are what new documents are
+          matched against.
+        </p>
+      </div>
+
+      {documents.isPending ? <Spinner label="Loading documents" /> : null}
+
+      {documents.isError ? (
+        <ErrorBanner
+          title="Could not load the documents"
+          action={<Button onClick={() => void documents.refetch()}>Try again</Button>}
+        >
+          {documents.error.message}
+        </ErrorBanner>
+      ) : null}
+
+      {documents.isSuccess && documents.data.length === 0 ? (
+        <EmptyState title="No documents yet">
+          <Link to="/">Upload one</Link> to start building the library.
+        </EmptyState>
+      ) : null}
+
+      {documents.isSuccess && documents.data.length > 0 ? (
+        <Card>
+          <div className={styles.toolbar}>
+            <label className={styles.search}>
+              <span className="visually-hidden">Search documents by name</span>
+              <input
+                type="search"
+                placeholder="Search by name"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </label>
+            <p className={styles.summary} aria-live="polite">
+              {pluralize(documents.data.length, 'document')} ·{' '}
+              {pluralize(totalRequirements, 'requirement')}
+            </p>
+          </div>
+
+          {visible.length === 0 ? (
+            <EmptyState title="No document matches that search" />
+          ) : (
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th scope="col">Document</th>
+                  <th scope="col" className={styles.number}>
+                    Requirements
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((doc) => (
+                  <tr key={doc.id}>
+                    <td>
+                      <Link to={`/documents/${doc.id}`}>{doc.name}</Link>
+                    </td>
+                    <td className={styles.number}>
+                      {doc.requirement_count.toLocaleString('en-US')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+      ) : null}
+    </div>
+  )
+}

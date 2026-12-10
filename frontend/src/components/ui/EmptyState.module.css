@@ -1,0 +1,12 @@
+.empty {
+  padding: var(--space-6) var(--space-4);
+  border: 1px dashed var(--grey-3);
+  border-radius: var(--radius-md);
+  background: var(--wash);
+  text-align: center;
+}
+
+.body {
+  margin-top: var(--space-1);
+  color: var(--grey-1);
+}

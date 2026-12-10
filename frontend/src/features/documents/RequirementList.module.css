@@ -1,0 +1,21 @@
+.filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  cursor: pointer;
+}
+
+.filter input {
+  accent-color: var(--red);
+}
+
+.count {
+  margin-bottom: var(--space-3);
+  color: var(--grey-1);
+  font-size: 0.9rem;
+}
+
+.more {
+  margin-top: var(--space-4);
+}

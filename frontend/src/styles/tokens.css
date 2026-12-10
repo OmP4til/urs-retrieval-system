@@ -1,0 +1,47 @@
+/*
+ * Design tokens. Every colour, size and radius used in the app comes from here,
+ * so the look changes in one place.
+ *
+ * Glatt palette: red is a signal colour (the primary action, the rule under the
+ * header, status that needs attention) and never a surface. Black and white carry
+ * the structure. Blue and green appear only where a status differs in kind.
+ */
+:root {
+  --red: #e30613;
+  --red-dark: #b8050f;
+  --red-soft: #fdecee;
+
+  --ink: #1a1a1a;
+  --black: #000000;
+  --grey-1: #4d4d4d;
+  --grey-2: #808080;
+  --grey-3: #b3b3b3;
+  --grey-4: #d9d9d9;
+  --wash: #f5f5f6;
+  --white: #ffffff;
+
+  --blue: #3e93b0;
+  --blue-soft: #edf6fa;
+  --green: #7fa032;
+  --green-soft: #f4f9e9;
+  --amber: #b26a00;
+  --amber-soft: #fff4e0;
+
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Consolas, 'Liberation Mono', monospace;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-pill: 999px;
+
+  --content-width: 1400px;
+  --focus-ring: 0 0 0 3px rgb(227 6 19 / 35%);
+}

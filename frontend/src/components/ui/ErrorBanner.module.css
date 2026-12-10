@@ -1,0 +1,21 @@
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--red);
+  border-left-width: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--red-soft);
+}
+
+.title {
+  color: var(--red-dark);
+}
+
+.body {
+  margin-top: var(--space-1);
+  overflow-wrap: anywhere;
+}

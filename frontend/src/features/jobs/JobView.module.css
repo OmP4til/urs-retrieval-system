@@ -1,0 +1,18 @@
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.followOn {
+  margin-top: var(--space-6);
+  padding-top: var(--space-5);
+  border-top: 3px solid var(--grey-4);
+}

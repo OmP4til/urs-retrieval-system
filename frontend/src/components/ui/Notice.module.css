@@ -1,0 +1,21 @@
+.notice {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--grey-4);
+  border-left-width: 4px;
+  border-radius: var(--radius-sm);
+}
+
+.info {
+  border-left-color: var(--blue);
+  background: var(--blue-soft);
+}
+
+.success {
+  border-left-color: var(--green);
+  background: var(--green-soft);
+}
+
+.warning {
+  border-left-color: var(--amber);
+  background: var(--amber-soft);
+}

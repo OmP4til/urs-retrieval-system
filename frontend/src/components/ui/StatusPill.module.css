@@ -1,0 +1,30 @@
+.pill {
+  display: inline-block;
+  padding: 0.1rem 0.7rem;
+  border: 1px solid currentcolor;
+  border-radius: var(--radius-pill);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.queued,
+.cancelled {
+  background: var(--wash);
+  color: var(--grey-1);
+}
+
+.running {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+.succeeded {
+  background: var(--green-soft);
+  color: #587020;
+}
+
+.failed {
+  background: var(--red-soft);
+  color: var(--red-dark);
+}

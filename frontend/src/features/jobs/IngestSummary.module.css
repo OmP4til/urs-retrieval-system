@@ -1,0 +1,41 @@
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-3);
+}
+
+.breakdowns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  margin-top: var(--space-5);
+}
+
+.breakdownTitle {
+  margin-bottom: var(--space-2);
+  color: var(--grey-1);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  padding: 0.15rem 0.7rem;
+  border: 1px solid var(--grey-4);
+  border-radius: var(--radius-pill);
+  background: var(--wash);
+  font-size: 0.88rem;
+}
+
+.actions {
+  margin-top: var(--space-5);
+}
