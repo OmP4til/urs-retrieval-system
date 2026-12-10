@@ -1,0 +1,473 @@
+"""
+Tests for the HTTP API (api/).
+
+The app runs against fakes: an in-memory job queue and a fake repository, so no
+database, worker process or model is involved. Jobs are executed by running a
+real procrastinate worker against the in-memory queue.
+
+    python tests/test_api.py
+"""
+
+import json
+import os
+import sys
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+
+os.environ.setdefault("POSTGRES_PASSWORD", "unused-in-tests")
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from fastapi.testclient import TestClient
+from procrastinate.testing import InMemoryConnector
+
+from api.main import create_app
+from test_ingest import make_docx
+from test_jobs import FakeRepository, make_services, run_match_worker, run_worker
+from utils import jobs
+from utils.job_store import InMemoryJobStore
+
+
+@contextmanager
+def client_for(services=None):
+    """A test client wired to an in-memory queue and fake services."""
+    services = services or make_services()
+    previous = jobs.set_services(services)           # what the worker will use
+    try:
+        with jobs.app.replace_connector(InMemoryConnector()):
+            with TestClient(create_app(services, serve_frontend=False)) as client:
+                yield client, services
+    finally:
+        jobs.set_services(previous)
+
+
+# --------------------------------------------------------------------------- #
+# Health and documents
+# --------------------------------------------------------------------------- #
+def test_health_reports_ok_when_both_databases_answer():
+    with client_for() as (client, _):
+        body = client.get("/api/health").json()
+    assert body == {'status': 'ok', 'requirements_db': True, 'jobs_db': True}
+
+
+def test_health_degrades_when_the_requirements_db_is_down():
+    services = make_services()
+    services.repository.check_connection = lambda: False
+    with client_for(services) as (client, _):
+        body = client.get("/api/health").json()
+    assert body['status'] == 'degraded' and body['requirements_db'] is False
+
+
+def test_list_documents():
+    with client_for() as (client, _):
+        docs = client.get("/api/documents").json()
+    assert {d['id'] for d in docs} == {7, 9}
+    assert {'id', 'name', 'requirement_count'} == set(docs[0])
+
+
+def test_document_requirements_with_comments_parsed():
+    services = make_services()
+    services.repository.ROWS = {'Doc.docx': [
+        {'id': 7, 'requirement': 'A', 'comments': json.dumps({'count': 1, 'comments': [
+            {'comment_text': 'We comply', 'author': 'Asha', 'comment_type': 'response'}]}),
+         'category': 'safety', 'priority': 'high', 'extraction_type': 'x'},
+        {'id': 8, 'requirement': 'B', 'comments': None, 'category': 'c', 'priority': 'p',
+         'extraction_type': 'x'}]}
+    with client_for(services) as (client, _):
+        rows = client.get("/api/documents/7/requirements").json()
+        commented = client.get("/api/documents/7/requirements?only_commented=true").json()
+
+    assert rows[0] == {'id': 7, 'text': 'A', 'category': 'safety', 'priority': 'high',
+                       'comments': [{'text': 'We comply', 'author': 'Asha', 'type': 'response'}]}
+    assert rows[1]['comments'] == []
+    assert [r['id'] for r in commented] == [7]
+
+
+def test_requirements_paging():
+    with client_for() as (client, _):
+        page = client.get("/api/documents/7/requirements?limit=1&offset=1").json()
+    assert [r['text'] for r in page] == ['B']
+
+
+def test_unknown_document_is_404():
+    with client_for() as (client, _):
+        assert client.get("/api/documents/999/requirements").status_code == 404
+        assert client.post("/api/documents/999/match").status_code == 404
+
+
+def test_requirements_paging_limits_are_validated():
+    with client_for() as (client, _):
+        assert client.get("/api/documents/7/requirements?limit=0").status_code == 422
+        assert client.get("/api/documents/7/requirements?offset=-1").status_code == 422
+
+
+# --------------------------------------------------------------------------- #
+# Match jobs
+# --------------------------------------------------------------------------- #
+def test_match_request_returns_202_and_a_queued_job():
+    with client_for() as (client, _):
+        response = client.post("/api/documents/7/match")
+        assert response.status_code == 202
+        job_id = response.json()['job_id']
+
+        job = client.get(f"/api/jobs/{job_id}").json()
+    assert job['status'] == 'queued'
+    assert job['document_id'] == 7 and job['queue'] == 'match'
+
+
+def test_result_is_409_while_the_job_has_not_run():
+    with client_for() as (client, _):
+        job_id = client.post("/api/documents/7/match").json()['job_id']
+        response = client.get(f"/api/jobs/{job_id}/result")
+    assert response.status_code == 409
+
+
+def test_a_finished_job_returns_the_three_tables():
+    with client_for() as (client, _):
+        job_id = client.post("/api/documents/7/match").json()['job_id']
+        run_match_worker()
+
+        job = client.get(f"/api/jobs/{job_id}").json()
+        result = client.get(f"/api/jobs/{job_id}/result").json()
+
+    assert job['status'] == 'succeeded'
+    assert (job['stage'], job['done'], job['total']) == ('historical', 2, 2)
+    assert result['document'] == {'id': 7, 'name': 'Doc.docx'}
+    assert result['counts'] == {'total': 3, 'deviation': 1, 'historical': 1, 'no_match': 1}
+    assert result['deviation'][0]['requirement'] == 'A'
+
+
+def test_a_failed_job_reports_its_error_and_has_no_result():
+    services = make_services()
+    with client_for(services) as (client, _):
+        # Enqueue directly: the API refuses a missing document before it gets that far.
+        job_id = jobs.match_document.defer(document_id=999)
+        run_match_worker()
+
+        job = client.get(f"/api/jobs/{job_id}").json()
+        result = client.get(f"/api/jobs/{job_id}/result")
+
+    assert job['status'] == 'failed'
+    assert 'No document with id 999' in job['error']
+    assert result.status_code == 404
+
+
+def test_unknown_job_is_404_everywhere():
+    with client_for() as (client, _):
+        assert client.get("/api/jobs/12345").status_code == 404
+        assert client.get("/api/jobs/12345/result").status_code == 404
+        assert client.get("/api/jobs/12345/events").status_code == 404
+
+
+# --------------------------------------------------------------------------- #
+# Server-sent events
+# --------------------------------------------------------------------------- #
+def parse_sse(text):
+    events = []
+    for block in text.strip().split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines())
+        events.append((fields['event'], json.loads(fields['data'])))
+    return events
+
+
+def test_event_stream_ends_with_done_for_a_finished_job():
+    with client_for() as (client, _):
+        job_id = client.post("/api/documents/7/match").json()['job_id']
+        run_match_worker()
+        with client.stream("GET", f"/api/jobs/{job_id}/events") as response:
+            assert response.headers['content-type'].startswith("text/event-stream")
+            events = parse_sse("".join(response.iter_text()))
+
+    names = [name for name, _ in events]
+    assert names == ['progress', 'done']
+    assert events[-1][1]['status'] == 'succeeded'
+    assert events[-1][1]['done'] == events[-1][1]['total'] == 2
+
+
+def test_event_stream_ends_with_failed_for_a_failed_job():
+    with client_for() as (client, _):
+        job_id = jobs.match_document.defer(document_id=999)
+        run_match_worker()
+        with client.stream("GET", f"/api/jobs/{job_id}/events") as response:
+            events = parse_sse("".join(response.iter_text()))
+
+    assert events[-1][0] == 'failed'
+    assert 'No document with id 999' in events[-1][1]['error']
+
+
+# --------------------------------------------------------------------------- #
+# Uploads
+# --------------------------------------------------------------------------- #
+PDF = b'%PDF-1.7\n' + b'x' * 200
+DOC = b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1' + b'x' * 200
+
+
+def docx_bytes(comment=True):
+    with tempfile.TemporaryDirectory() as tmp:
+        return make_docx(Path(tmp) / "x.docx", comment=comment).read_bytes()
+
+
+def post_upload(client, name, data, **form):
+    return client.post("/api/documents", files={"file": (name, data, "application/octet-stream")},
+                       data={k: str(v).lower() if isinstance(v, bool) else v for k, v in form.items()})
+
+
+def stored_files(services):
+    return [p for p in Path(services.uploads_dir).rglob("*") if p.is_file()]
+
+
+def test_a_docx_upload_returns_202_a_job_and_keeps_the_file_for_the_worker():
+    with client_for() as (client, services):
+        response = post_upload(client, "New Spec.docx", docx_bytes())
+        assert response.status_code == 202
+        body = response.json()
+        job = client.get(f"/api/jobs/{body['job_id']}").json()
+
+    assert body['existing'] is False and body['document_id'] is None   # no id until it is stored
+    assert (job['queue'], job['task'], job['mode']) == ('extract', 'process_document', 'match')
+    assert job['document_name'] == 'New Spec.docx' and job['status'] == 'queued'
+    assert len(stored_files(services)) == 1
+
+
+def test_each_file_type_is_queued_for_its_own_worker():
+    with client_for() as (client, _):
+        queues = {}
+        for name, data in (("a.docx", docx_bytes()), ("b.doc", DOC), ("c.pdf", PDF)):
+            job_id = post_upload(client, name, data).json()['job_id']
+            queues[name] = client.get(f"/api/jobs/{job_id}").json()['queue']
+    assert queues == {"a.docx": "extract", "b.doc": "convert", "c.pdf": "ocr"}
+
+
+def test_the_mode_is_passed_through_and_defaults_to_match():
+    with client_for() as (client, _):
+        default = client.get(f"/api/jobs/{post_upload(client, 'a.docx', docx_bytes()).json()['job_id']}").json()
+        store = client.get(f"/api/jobs/{post_upload(client, 'b.docx', docx_bytes(), mode='store').json()['job_id']}").json()
+    assert default['mode'] == 'match' and store['mode'] == 'store'
+
+
+def test_a_stored_document_goes_straight_to_matching_without_reading_the_file():
+    with client_for() as (client, services):
+        response = post_upload(client, "Doc.docx", docx_bytes())          # Doc.docx is id 7
+        body = response.json()
+        job = client.get(f"/api/jobs/{body['job_id']}").json()
+
+    assert response.status_code == 202
+    assert body['existing'] is True and body['document_id'] == 7
+    assert (job['task'], job['queue'], job['document_id']) == ('match_document', 'match', 7)
+    assert stored_files(services) == []                     # nothing was saved
+
+
+def test_storing_a_stored_document_does_nothing():
+    with client_for() as (client, services):
+        response = post_upload(client, "Doc.docx", docx_bytes(), mode='store')
+    assert response.status_code == 200
+    assert response.json() == {'document_id': 7, 'job_id': None, 'existing': True,
+                               'message': "'Doc.docx' is already stored; nothing to do. Set force to read it again."}
+    assert stored_files(services) == []
+
+
+def test_force_reads_a_stored_document_again():
+    with client_for() as (client, services):
+        response = post_upload(client, "Doc.docx", docx_bytes(), mode='store', force=True)
+        job = client.get(f"/api/jobs/{response.json()['job_id']}").json()
+    assert response.status_code == 202 and response.json()['existing'] is True
+    assert job['task'] == 'process_document'
+    assert len(stored_files(services)) == 1
+
+
+def test_comments_mode_always_reads_the_file():
+    with client_for() as (client, services):
+        response = post_upload(client, "Doc.docx", docx_bytes(), mode='comments')
+        job = client.get(f"/api/jobs/{response.json()['job_id']}").json()
+    assert response.status_code == 202 and job['task'] == 'process_document'
+    assert len(stored_files(services)) == 1
+
+
+def test_unsupported_and_mismatched_files_are_refused_and_leave_nothing_behind():
+    cases = [
+        ("sheet.xlsx", b'PK\x03\x04' + b'x' * 50, 415, "Excel"),
+        ("notes.txt", b'hello world', 415, "Unsupported"),
+        ("fake.docx", b'this is not a zip file', 415, "does not look like"),
+        ("really.docx", PDF, 415, "does not look like"),
+        ("empty.pdf", b'', 400, "empty"),
+    ]
+    with client_for() as (client, services):
+        for name, data, status, fragment in cases:
+            response = post_upload(client, name, data)
+            assert response.status_code == status, (name, response.status_code, response.text)
+            assert fragment in response.json()['detail'], (name, response.json())
+        assert stored_files(services) == [] and list(Path(services.uploads_dir).iterdir()) == []
+
+
+def test_an_unknown_mode_is_422_and_a_missing_file_is_422():
+    with client_for() as (client, _):
+        assert post_upload(client, "a.docx", docx_bytes(), mode='bogus').status_code == 422
+        assert client.post("/api/documents", data={'mode': 'match'}).status_code == 422
+
+
+def test_an_oversized_upload_is_413():
+    import config
+    original = config.MAX_UPLOAD_MB
+    config.MAX_UPLOAD_MB = 0                      # any non-empty file is now too big
+    try:
+        with client_for() as (client, services):
+            response = post_upload(client, "a.docx", docx_bytes())
+            assert response.status_code == 413 and 'limit' in response.json()['detail']
+            assert stored_files(services) == []
+    finally:
+        config.MAX_UPLOAD_MB = original
+
+
+def test_a_path_in_the_filename_cannot_escape_the_uploads_directory():
+    with client_for() as (client, services):
+        response = post_upload(client, "..\\..\\evil/../Spec.docx", docx_bytes())
+        job = client.get(f"/api/jobs/{response.json()['job_id']}").json()
+    assert response.status_code == 202 and job['document_name'] == 'Spec.docx'
+    assert all(Path(services.uploads_dir).resolve() in p.resolve().parents for p in stored_files(services))
+
+
+def test_the_file_is_removed_if_the_job_cannot_be_queued():
+    async def refuse(*args, **kwargs):
+        raise RuntimeError("queue is down")
+
+    original = jobs.enqueue_process
+    jobs.enqueue_process = refuse
+    try:
+        services = make_services()
+        previous = jobs.set_services(services)
+        try:
+            with jobs.app.replace_connector(InMemoryConnector()):
+                with TestClient(create_app(services, serve_frontend=False), raise_server_exceptions=False) as client:
+                    response = post_upload(client, "a.docx", docx_bytes())
+        finally:
+            jobs.set_services(previous)
+    finally:
+        jobs.enqueue_process = original
+
+    assert response.status_code == 500
+    assert stored_files(services) == []             # nothing would ever read or delete it
+
+
+def test_upload_then_worker_then_match_end_to_end():
+    """The whole flow through the API: upload, extract and store, follow the match job."""
+    with client_for() as (client, services):
+        # force=true: 'Doc.docx' is already stored in the fake repository, and we want it read.
+        upload = post_upload(client, "Doc.docx", docx_bytes(), mode='match', force=True).json()
+        run_worker(jobs.QUEUE_EXTRACT)
+
+        job = client.get(f"/api/jobs/{upload['job_id']}").json()
+        result = client.get(f"/api/jobs/{upload['job_id']}/result").json()
+        assert job['status'] == 'succeeded' and job['stage'] == 'storing'
+        assert result['extracted'] >= 4 and result['document'] == {'id': 7, 'name': 'Doc.docx'}
+        assert stored_files(services) == []                       # cleaned up after success
+
+        run_match_worker()
+        match = client.get(f"/api/jobs/{result['match_job_id']}/result").json()
+
+    assert match['document'] == {'id': 7, 'name': 'Doc.docx'}
+    assert match['counts']['total'] == 3                        # the match job reads the stored rows
+
+
+# --------------------------------------------------------------------------- #
+# Serving the built frontend
+# --------------------------------------------------------------------------- #
+@contextmanager
+def frontend_client(build=True):
+    """A client for an app that also serves a (fake) built frontend. Yields (client, root)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "dist"
+        if build:
+            (root / "assets").mkdir(parents=True)
+            (root / "index.html").write_text("<!doctype html><title>shell</title>")
+            (root / "assets" / "app-abc123.js").write_text("console.log('bundle')")
+            (root / "glatt-logo.png").write_bytes(b"\x89PNG fake")
+        (Path(tmp) / "secret.txt").write_text("do not serve me")
+        services = make_services()
+        previous = jobs.set_services(services)
+        try:
+            with jobs.app.replace_connector(InMemoryConnector()):
+                with TestClient(create_app(services, frontend_dir=root)) as client:
+                    yield client, root
+        finally:
+            jobs.set_services(previous)
+
+
+def test_the_built_app_is_served_at_the_root():
+    with frontend_client() as (client, _):
+        response = client.get("/")
+    assert response.status_code == 200 and "<title>shell</title>" in response.text
+    assert response.headers["cache-control"] == "no-cache"           # it names the current bundles
+
+
+def test_a_deep_link_gets_the_app_so_a_refresh_on_a_job_page_works():
+    with frontend_client() as (client, _):
+        for path in ("/jobs/15", "/documents", "/documents/5113", "/nowhere/at/all"):
+            response = client.get(path)
+            assert response.status_code == 200 and "<title>shell</title>" in response.text, path
+
+
+def test_bundles_and_other_real_files_are_served_as_themselves():
+    with frontend_client() as (client, _):
+        assert client.get("/assets/app-abc123.js").text == "console.log('bundle')"
+        assert client.get("/glatt-logo.png").content == b"\x89PNG fake"
+
+
+def test_the_api_still_answers_json_and_an_unknown_api_path_is_a_json_404():
+    with frontend_client() as (client, _):
+        assert client.get("/api/health").json()["status"] == "ok"
+        missing = client.get("/api/does-not-exist")
+        assert missing.status_code == 404 and missing.json() == {"detail": "Not found"}
+        assert client.get("/api").status_code == 404
+
+
+def test_files_outside_the_build_folder_cannot_be_read():
+    with frontend_client() as (client, _):
+        for path in ("/../secret.txt", "/%2e%2e/secret.txt", "/..%2fsecret.txt"):
+            response = client.get(path)
+            assert "do not serve me" not in response.text, path
+
+
+def test_without_a_build_there_is_no_app_and_the_api_still_works():
+    with frontend_client(build=False) as (client, _):
+        assert client.get("/").status_code == 404
+        assert client.get("/api/health").status_code == 200
+
+
+# --------------------------------------------------------------------------- #
+# The API must start light
+# --------------------------------------------------------------------------- #
+def test_importing_the_api_loads_no_model_library():
+    """
+    The API process serves requests; models belong to the workers. One stray
+    import of the vector store or master database would load the embedding
+    model into every API process, so check in a clean interpreter.
+    """
+    import subprocess
+    code = (
+        "import os, sys; os.environ.setdefault('POSTGRES_PASSWORD', 'x'); "
+        "import api.main, api.routes, utils.jobs, utils.repository, utils.job_store; "
+        "heavy = [m for m in ('torch', 'sentence_transformers', 'transformers', 'docling', 'fitz') "
+        "if m in sys.modules]; "
+        "print(','.join(heavy)); sys.exit(1 if heavy else 0)"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                            cwd=str(Path(__file__).resolve().parents[1]))
+    assert result.returncode == 0, f"API import pulled in heavy modules: {result.stdout.strip() or result.stderr[-300:]}"
+
+
+# --------------------------------------------------------------------------- #
+if __name__ == "__main__":
+    tests = [(n, f) for n, f in sorted(globals().items())
+             if n.startswith("test_") and callable(f)]
+    failed = 0
+    for name, fn in tests:
+        try:
+            fn()
+            print(f"  ok    {name}")
+        except Exception as exc:  # noqa: BLE001 - report every failure, keep going
+            failed += 1
+            print(f"  FAIL  {name}: {type(exc).__name__}: {exc}")
+    print(f"\n{len(tests) - failed}/{len(tests)} passed")
+    sys.exit(1 if failed else 0)

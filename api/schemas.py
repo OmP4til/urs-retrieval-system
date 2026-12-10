@@ -1,0 +1,111 @@
+"""Response models. They document the API and keep its shapes stable."""
+
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, Field, field_validator
+
+from utils.responses import MAX_AUTHOR_CHARS, MAX_TEXT_CHARS
+
+
+class Health(BaseModel):
+    status: str                 # "ok" or "degraded"
+    requirements_db: bool
+    jobs_db: bool
+
+
+class Document(BaseModel):
+    id: int
+    name: str
+    requirement_count: int
+
+
+class Comment(BaseModel):
+    text: str
+    author: str
+    type: Optional[str] = None
+
+
+class Requirement(BaseModel):
+    id: int
+    text: str
+    category: str
+    priority: str
+    comments: List[Comment]
+
+
+class Job(BaseModel):
+    id: int
+    queue: str
+    task: str
+    document_id: Optional[int] = None     # match jobs
+    document_name: Optional[str] = None   # upload jobs
+    mode: Optional[str] = None            # upload jobs: match | store | comments
+    status: str                 # queued | running | succeeded | failed | cancelled
+    stage: Optional[str] = None  # parsing | structuring | comments | storing | master | historical | failed
+    done: int = 0
+    total: int = 0
+    error: Optional[str] = None
+
+
+class JobCreated(BaseModel):
+    job_id: int
+
+
+class UploadAccepted(BaseModel):
+    """
+    The outcome of an upload.
+
+    ``document_id`` is null for a new file: a document's id comes from its stored
+    rows, so it exists only once the job has saved them (read it from the job's
+    result). ``job_id`` is null when there was nothing to do - the document was
+    already stored and the mode was ``store``.
+    """
+    document_id: Optional[int] = None
+    job_id: Optional[int] = None
+    existing: bool = False
+    message: Optional[str] = None
+
+
+# A finished job's result. Its shape depends on the job:
+#   match_document   {document, counts, deviation, historical, no_match}
+#   process_document {mode, document, extracted, added, skipped, ..., match_job_id}
+#                    or, in comments mode, {mode, document, commented_requirements, ...}
+JobResult = Dict[str, Any]
+
+
+class ResponseBody(BaseModel):
+    """What a reviewer sends to save a response."""
+    text: str = Field(max_length=MAX_TEXT_CHARS)
+    # The version of the response the reviewer was looking at; 0 if there was none yet.
+    based_on_version: int = Field(ge=0)
+    # A self-declared display name. There is no login, so this is a label, not proof.
+    author: Optional[str] = Field(default=None, max_length=MAX_AUTHOR_CHARS)
+
+    @field_validator("author")
+    @classmethod
+    def tidy_author(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        # Control characters become spaces (a tab between two words must not glue them
+        # together), then runs of whitespace collapse to one.
+        spaced = "".join(" " if ch < " " or ch == "\x7f" else ch for ch in value)
+        cleaned = " ".join(spaced.split())
+        return cleaned or None
+
+
+class ReviewerResponse(BaseModel):
+    requirement_id: int
+    document_id: int
+    text: str
+    author: Optional[str] = None
+    version: int
+    updated_at: Optional[str] = None
+
+
+class ResponseVersion(BaseModel):
+    """One saved version of a response. The history keeps every one."""
+    requirement_id: int
+    version: int
+    text: str
+    author: Optional[str] = None
+    saved_at: str

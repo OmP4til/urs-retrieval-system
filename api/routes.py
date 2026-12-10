@@ -1,0 +1,310 @@
+"""Endpoints. See docs/API_CONTRACT.md."""
+
+import asyncio
+import json
+from typing import List
+
+from fastapi import (APIRouter, File, Form, HTTPException, Query, Request, Response,
+                     UploadFile, WebSocket, WebSocketDisconnect)
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from api import schemas
+from utils import jobs, uploads
+from utils.comment_format import extract_clean_comments
+from utils.ingest import MODE_MATCH, MODE_STORE, MODES
+from utils.responses import DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT
+
+router = APIRouter(prefix="/api")
+
+# How often the event stream re-reads a job's state.
+EVENT_POLL_SECONDS = 1.0
+
+
+def _services(request: Request) -> jobs.Services:
+    return request.app.state.services
+
+
+def _queue(request: Request):
+    return request.app.state.queue
+
+
+async def _get_job(request: Request, job_id: int):
+    found = list(await _queue(request).job_manager.list_jobs_async(id=job_id))
+    if not found:
+        raise HTTPException(status_code=404, detail=f"No job with id {job_id}")
+    return found[0]
+
+
+# --------------------------------------------------------------------------- #
+@router.get("/health", response_model=schemas.Health)
+async def health(request: Request):
+    svc = _services(request)
+    requirements_ok = await run_in_threadpool(svc.repository.check_connection)
+    try:
+        await run_in_threadpool(svc.store.get_progress, 0)
+        jobs_ok = True
+    except Exception:
+        jobs_ok = False
+    return {'status': 'ok' if requirements_ok and jobs_ok else 'degraded',
+            'requirements_db': requirements_ok, 'jobs_db': jobs_ok}
+
+
+# --------------------------------------------------------------------------- #
+# Documents
+# --------------------------------------------------------------------------- #
+@router.get("/documents", response_model=List[schemas.Document])
+async def list_documents(request: Request):
+    return await run_in_threadpool(_services(request).repository.list_documents)
+
+
+@router.get("/documents/{document_id}/requirements", response_model=List[schemas.Requirement])
+async def document_requirements(request: Request, document_id: int,
+                                only_commented: bool = False,
+                                limit: int = Query(100, ge=1, le=1000),
+                                offset: int = Query(0, ge=0)):
+    repo = _services(request).repository
+    document = await run_in_threadpool(repo.get_document, document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail=f"No document with id {document_id}")
+
+    rows = await run_in_threadpool(repo.get_requirements, document['name'],
+                                   only_commented, limit, offset)
+    return [{
+        'id': r['id'],
+        'text': r['requirement'],
+        'category': r['category'],
+        'priority': r['priority'],
+        'comments': extract_clean_comments(r['comments']),
+    } for r in rows]
+
+
+@router.post("/documents", response_model=schemas.UploadAccepted, status_code=202)
+async def upload_document(request: Request, response: Response,
+                          file: UploadFile = File(...),
+                          mode: str = Form(MODE_MATCH),
+                          force: bool = Form(False)):
+    """
+    Upload a document to read, store and (by default) match.
+
+    ``mode`` is ``match`` (store, then match), ``store`` (store only) or
+    ``comments`` (read the reviewers' comments, store nothing). Returns at once
+    with a job to follow; the file is read by a worker.
+
+    A file whose name is already stored is not read again unless ``force`` is
+    set, as in the Streamlit app: ``match`` goes straight to matching the stored
+    copy, ``store`` has nothing to do. ``comments`` always reads the file.
+    """
+    if mode not in MODES:
+        raise HTTPException(status_code=422, detail=f"mode must be one of {', '.join(MODES)}")
+
+    svc = _services(request)
+    try:
+        name = uploads.clean_document_name(file.filename)
+        extension = uploads.validate_extension(name)
+        existing = await run_in_threadpool(svc.repository.get_document_by_name, name)
+
+        if existing and not force and mode in (MODE_MATCH, MODE_STORE):
+            if mode == MODE_STORE:
+                response.status_code = 200
+                return {'document_id': existing['id'], 'job_id': None, 'existing': True,
+                        'message': f"'{name}' is already stored; nothing to do. "
+                                   "Set force to read it again."}
+            return {'document_id': existing['id'], 'existing': True,
+                    'job_id': await jobs.enqueue_match(existing['id'])}
+
+        from config import MAX_UPLOAD_MB
+        stored = await run_in_threadpool(
+            uploads.store_upload, file.file, file.filename, svc.uploads_dir,
+            MAX_UPLOAD_MB * 1024 * 1024)
+    except uploads.UploadRejected as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message)
+
+    try:
+        job_id = await jobs.enqueue_process(stored.path, stored.document_name, extension, mode)
+    except Exception:
+        # No job means nothing would ever read or remove the file.
+        await run_in_threadpool(uploads.delete_upload, stored.path, svc.uploads_dir)
+        raise
+    return {'document_id': existing['id'] if existing else None, 'job_id': job_id,
+            'existing': bool(existing)}
+
+
+# --------------------------------------------------------------------------- #
+# Reviewer responses
+# --------------------------------------------------------------------------- #
+async def _require_document(request: Request, document_id: int) -> dict:
+    document = await run_in_threadpool(_services(request).repository.get_document, document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail=f"No document with id {document_id}")
+    return document
+
+
+async def _require_requirement(request: Request, document: dict, requirement_id: int) -> None:
+    """404 unless the requirement is one of this document's own."""
+    owner = await run_in_threadpool(
+        _services(request).repository.get_requirement_document, requirement_id)
+    if owner != document['name']:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Requirement {requirement_id} is not part of document {document['id']}")
+
+
+@router.get("/documents/{document_id}/responses", response_model=List[schemas.ReviewerResponse])
+async def list_responses(request: Request, document_id: int):
+    """Every response saved against this document's requirements."""
+    await _require_document(request, document_id)
+    return await run_in_threadpool(_services(request).responses.list_for_document, document_id)
+
+
+@router.get("/documents/{document_id}/responses/{requirement_id}/history",
+            response_model=List[schemas.ResponseVersion])
+async def response_history(request: Request, document_id: int, requirement_id: int,
+                           limit: int = Query(DEFAULT_HISTORY_LIMIT, ge=1, le=MAX_HISTORY_LIMIT)):
+    """
+    Every saved version of one response, newest first.
+
+    The history is append-only, so an answer that was overwritten can always be read
+    here. To bring one back, save its text again: that makes a new version on top.
+    """
+    svc = _services(request)
+    document = await _require_document(request, document_id)
+    await _require_requirement(request, document, requirement_id)
+    return await run_in_threadpool(svc.responses.history, requirement_id, limit)
+
+
+@router.put("/documents/{document_id}/responses/{requirement_id}",
+            response_model=schemas.ReviewerResponse,
+            responses={409: {"description": "Someone saved a newer version first. "
+                                            "The body carries it in `current`."}})
+async def save_response(request: Request, document_id: int, requirement_id: int,
+                        body: schemas.ResponseBody):
+    """
+    Save the reviewer's response to one requirement.
+
+    ``based_on_version`` is the version the reviewer was looking at (0 if none was saved).
+    If someone has saved since, nothing is written and the answer is a 409 whose
+    ``current`` is what is stored now, so the caller can show it and let the reviewer decide.
+    """
+    svc = _services(request)
+    document = await _require_document(request, document_id)
+
+    await _require_requirement(request, document, requirement_id)
+
+    saved, response = await run_in_threadpool(
+        svc.responses.save, document_id, requirement_id, body.text, body.author,
+        body.based_on_version)
+    if not saved:
+        gone = response['version'] == 0
+        return JSONResponse(status_code=409, content={
+            'detail': ("This response no longer exists." if gone else
+                       f"{response['author'] or 'Someone'} saved a newer version first."),
+            'current': response,
+        })
+    return response
+
+
+@router.websocket("/documents/{document_id}/live")
+async def live_responses(websocket: WebSocket, document_id: int):
+    """
+    Pushes ``{"type": "response_saved", "document_id", "response"}`` whenever anyone saves a
+    response on this document, and ``{"type": "resync"}`` when events may have been missed
+    (the client should refetch). Nothing is expected from the client.
+    """
+    svc = websocket.app.state.services
+    document = await run_in_threadpool(svc.repository.get_document, document_id)
+    if document is None:
+        await websocket.close(code=4404)          # refused before the handshake completes
+        return
+
+    await websocket.accept()
+    hub = websocket.app.state.hub
+    subscription = hub.subscribe(document_id)
+
+    async def drain() -> None:
+        """Read (and ignore) whatever the client sends, so a disconnect is noticed."""
+        try:
+            while True:
+                await websocket.receive_text()
+        except WebSocketDisconnect:
+            return
+
+    reader = asyncio.create_task(drain())
+    try:
+        while True:
+            getter = asyncio.create_task(subscription.queue.get())
+            await asyncio.wait({getter, reader}, return_when=asyncio.FIRST_COMPLETED)
+            if reader.done():
+                getter.cancel()
+                break
+            if subscription.overflowed:
+                await websocket.close(code=1013)  # too far behind: reconnect and refetch
+                break
+            await websocket.send_json(getter.result())
+    except (WebSocketDisconnect, RuntimeError):
+        pass                                       # the client went away mid-send
+    finally:
+        reader.cancel()
+        hub.unsubscribe(subscription)
+
+
+@router.post("/documents/{document_id}/match", response_model=schemas.JobCreated, status_code=202)
+async def match_document(request: Request, document_id: int):
+    """Queue a match of a stored document. Returns at once; follow the job."""
+    document = await run_in_threadpool(_services(request).repository.get_document, document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail=f"No document with id {document_id}")
+    return {'job_id': await jobs.enqueue_match(document_id)}
+
+
+# --------------------------------------------------------------------------- #
+# Jobs
+# --------------------------------------------------------------------------- #
+@router.get("/jobs/{job_id}", response_model=schemas.Job)
+async def get_job(request: Request, job_id: int):
+    job = await _get_job(request, job_id)
+    progress = await run_in_threadpool(_services(request).store.get_progress, job_id)
+    return jobs.job_summary(job, progress)
+
+
+@router.get("/jobs/{job_id}/result", response_model=schemas.JobResult)
+async def get_job_result(request: Request, job_id: int):
+    job = await _get_job(request, job_id)
+    result = await run_in_threadpool(_services(request).store.get_result, job_id)
+    if result is None:
+        status = jobs.public_status(job.status)
+        if status in ('queued', 'running'):
+            raise HTTPException(status_code=409, detail=f"Job {job_id} is {status}")
+        raise HTTPException(status_code=404, detail=f"Job {job_id} has no result ({status})")
+    return result
+
+
+@router.get("/jobs/{job_id}/events")
+async def job_events(request: Request, job_id: int):
+    """
+    Server-sent events for one job: a ``progress`` event whenever its state
+    changes, then a final ``done`` or ``failed`` event and the stream closes.
+    """
+    await _get_job(request, job_id)            # 404 before the stream starts
+    store = _services(request).store
+
+    async def stream():
+        last = None
+        while True:
+            job = await _get_job(request, job_id)
+            progress = await run_in_threadpool(store.get_progress, job_id)
+            summary = jobs.job_summary(job, progress)
+
+            if summary != last:
+                yield f"event: progress\ndata: {json.dumps(summary)}\n\n"
+                last = summary
+            if summary['status'] in ('succeeded', 'failed', 'cancelled'):
+                final = 'done' if summary['status'] == 'succeeded' else 'failed'
+                yield f"event: {final}\ndata: {json.dumps(summary)}\n\n"
+                return
+            if await request.is_disconnected():
+                return
+            await asyncio.sleep(EVENT_POLL_SECONDS)
+
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
