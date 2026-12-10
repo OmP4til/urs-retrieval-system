@@ -86,6 +86,12 @@ separate processes. They share code through `utils/` and nothing else.
   two). The shared one is loaded once, even when threads ask at the same moment, and
   its `encode` is locked because the fast tokenizers fail if two threads use them at
   once. `tests/test_embedding_model.py` fails if anything else builds a model.
+- **Run the app with `run_app.py`.** It starts the API and the workers, restarts any that
+  die, and starts the OCR worker only while a PDF is queued (`utils/supervisor.py`; the
+  rules are tested in `tests/test_supervisor.py`). Its children are put in a Windows job
+  object so they die with it: Task Scheduler ends a task abruptly, and an orphaned worker
+  keeps 2 GB. Anything new that must run alongside the API is a program in
+  `run_app.build_programs`, not a separate instruction to start it by hand.
 - **Load the OCR model before the embedding model.** On a CPU-only machine the 6.2 GB OCR
   weights only just fit; with the embedding model already loaded they do not, and the
   process dies with an access violation and no traceback. `process_document` loads the OCR

@@ -127,3 +127,8 @@ MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "200"))
 # so one process answers both the pages and /api. During development the Vite dev
 # server (npm run dev) is used instead and this folder is not needed.
 FRONTEND_DIST = Path(os.getenv("URS_FRONTEND_DIST", PROJECT_ROOT / "frontend" / "dist"))
+
+# run_app.py: where each program's output goes, and how long the OCR worker (6+ GB of RAM)
+# stays up after its last PDF before it is stopped to give the memory back.
+LOG_DIR = Path(os.getenv("URS_LOG_DIR", PROJECT_ROOT / "logs"))
+OCR_IDLE_MINUTES = float(os.getenv("OCR_IDLE_MINUTES", "10"))

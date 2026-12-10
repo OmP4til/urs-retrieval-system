@@ -80,6 +80,9 @@ temp/.env
 # Files uploaded through the API, waiting for a worker (runtime state)
 uploads/
 
+# Output of run_app.py
+logs/
+
 # Frontend (React). Dependencies and build output are not source.
 node_modules/
 frontend/coverage/

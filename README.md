@@ -118,7 +118,24 @@ requirements database):
 python scripts/migrate_jobs_schema.py
 ```
 
-Then run the API and the workers you need, each in its own terminal:
+Then start everything with one command:
+
+```powershell
+python run_app.py
+```
+
+That runs the API and the `ingest`, `match` and `maintenance` workers, restarts any that crash, and
+writes each one's output to `logs/<name>.log`. Ctrl+C stops them all, and they stop too if the
+launcher is ended abruptly. The `ocr` worker is **on demand**: it is started when a PDF is queued
+and stopped `OCR_IDLE_MINUTES` (default 10) after the last one, because the model holds 6+ GB of
+RAM. Use `--ocr always` to keep it running or `--ocr off` to never start it (PDFs then wait in the
+queue).
+
+To start it whenever you log in to Windows, run `scripts/install_startup_task.ps1` (and `-Remove`
+to undo it). It runs as you, not as a system service: converting a `.doc` needs Microsoft Word, which
+only works in a signed-in user session.
+
+Or run the pieces yourself, each in its own terminal:
 
 ```powershell
 python run_api.py                    # http://127.0.0.1:8000  (docs at /docs)
