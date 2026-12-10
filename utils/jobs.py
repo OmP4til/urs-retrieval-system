@@ -141,7 +141,7 @@ class Services:
     def processor(self):
         """
         The document processor, built once per worker process. It is lazy: the
-        3 GB OCR weights load only when a PDF is first parsed, and then stay
+        6.2 GB OCR weights load only when a PDF is first parsed, and then stay
         loaded for later jobs instead of reloading for every upload.
         """
         if self._processor is None:
@@ -205,6 +205,11 @@ def process_document(context, upload: str, document_name: str, mode: str = "matc
             svc.store.report_progress(job_id, stage, done, total)
 
         needs_store = mode != ingest.MODE_COMMENTS
+        if path.suffix.lower() == '.pdf':
+            # Load the OCR weights while the most memory is free. The embedding model comes in
+            # with the vector store just below; loaded the other way round, the 6.2 GB of weights
+            # no longer fit on a busy machine and the worker dies without a message.
+            svc.processor.load()
         result = ingest.ingest_document(
             path, document_name, mode, svc.processor,
             svc.vectorstore if needs_store else None, progress=on_progress)

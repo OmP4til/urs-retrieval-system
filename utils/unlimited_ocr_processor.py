@@ -17,8 +17,10 @@ it does not do free-form reasoning, so the semantic judgement Gemini used to
 provide is reconstructed from document structure and requirement language.
 """
 
+import functools
 import os
 import re
+import sys
 import glob
 import html as _html
 import shutil
@@ -139,6 +141,9 @@ def convert_doc_to_docx(src_path: str, out_dir: Optional[str] = None) -> str:
     if not os.path.exists(src):
         raise RuntimeError("File not found: " + src)
 
+    # A folder made here is removed again if the conversion fails; the caller only ever
+    # receives (and cleans up) the folder of a successful one.
+    made_here = out_dir is None
     target_dir = out_dir or tempfile.mkdtemp(prefix='doc2docx_')
     os.makedirs(target_dir, exist_ok=True)
     dst = os.path.join(target_dir, os.path.splitext(os.path.basename(src))[0] + '.docx')
@@ -162,10 +167,14 @@ def convert_doc_to_docx(src_path: str, out_dir: Optional[str] = None) -> str:
         proc = subprocess.run(['powershell', '-NoProfile', '-Command', script],
                               capture_output=True, text=True, timeout=300)
     except (OSError, subprocess.TimeoutExpired) as e:
+        if made_here:
+            shutil.rmtree(target_dir, ignore_errors=True)
         raise RuntimeError("Could not run Word for .doc conversion: {}".format(e))
 
     output = (proc.stdout or '').strip()
     if 'OK' not in output or not os.path.exists(dst):
+        if made_here:
+            shutil.rmtree(target_dir, ignore_errors=True)
         raise RuntimeError(
             "Failed to convert '{}' from legacy .doc. Word reported: {}. "
             "Re-save the file as .docx in Word and upload that instead.".format(
@@ -174,6 +183,34 @@ def convert_doc_to_docx(src_path: str, out_dir: Optional[str] = None) -> str:
 
     logger.info("Converted to %s", dst)
     return dst
+
+
+def _stdout_never_raises(function):
+    """
+    Keep the model's console echo from killing a run.
+
+    The model prints every token it generates. When stdout is a pipe or a file, which is how
+    a worker or a service runs, Windows encodes it as cp1252, and the first character that
+    code page lacks (a micro sign, a degree sign, an arrow) raises UnicodeEncodeError in the
+    middle of a page that was otherwise read correctly. The text the processor returns never
+    comes from stdout, so the echo is switched to replace what it cannot encode, for the
+    length of the call.
+    """
+    @functools.wraps(function)
+    def wrapper(*args, **kwargs):
+        stream = sys.stdout
+        reconfigure = getattr(stream, "reconfigure", None)
+        previous = getattr(stream, "errors", None)
+        changed = False
+        if reconfigure is not None and previous not in (None, "replace", "backslashreplace"):
+            reconfigure(errors="replace")
+            changed = True
+        try:
+            return function(*args, **kwargs)
+        finally:
+            if changed:
+                reconfigure(errors=previous)
+    return wrapper
 
 
 def _install_cpu_cuda_shim() -> None:
@@ -244,6 +281,35 @@ def _select_device_and_dtype() -> Tuple[str, Any]:
     return 'cuda', torch.float16
 
 
+class InsufficientMemoryError(RuntimeError):
+    """The OCR weights cannot be loaded with the memory that is free right now."""
+
+
+def _available_gib() -> float:
+    import psutil
+    return psutil.virtual_memory().available / 2 ** 30
+
+
+def require_free_memory(min_free_gib: float, device: str) -> None:
+    """
+    Refuse to load the CPU weights when too little RAM is free.
+
+    The weights are memory-mapped. When they do not fit, Windows does not raise MemoryError:
+    reading a page fails inside torch as an access violation, which ends the whole process
+    without a traceback and takes every other job in it down too. Measured on this project's
+    machine: a load with 7.3 GiB free works, with 6.0 GiB free it dies. Checking first turns that
+    into an error the job can report. Only the CPU path is checked; it is the one measured.
+    """
+    if device != 'cpu' or not min_free_gib or min_free_gib <= 0:
+        return
+    free = _available_gib()
+    if free < min_free_gib:
+        raise InsufficientMemoryError(
+            "Not enough free memory to load the OCR model: {:.1f} GB free, about {:.1f} GB needed. "
+            "Close other programs or stop another worker, then upload the PDF again."
+            .format(free, min_free_gib))
+
+
 class UnlimitedOCRProcessor:
     """
     Processes documents using Baidu's Unlimited-OCR for requirement extraction.
@@ -260,7 +326,8 @@ class UnlimitedOCRProcessor:
                  image_mode: str = 'base',
                  max_length: int = 32768,
                  cache_dir: Optional[str] = None,
-                 lazy: bool = True):
+                 lazy: bool = True,
+                 min_free_gib: float = 0.0):
         """
         Args:
             model_name: HuggingFace model id or a local path to the weights.
@@ -273,12 +340,14 @@ class UnlimitedOCRProcessor:
             max_length: generation cap, matches the upstream context length.
             cache_dir: HuggingFace cache directory override.
             lazy: when True the weights are only loaded on first use.
+            min_free_gib: on CPU, refuse to load with less free RAM than this (0 = no check).
         """
         self.model_name = model_name
         self.dpi = dpi
         self.image_mode = image_mode
         self.max_length = max_length
         self.cache_dir = cache_dir
+        self.min_free_gib = min_free_gib
 
         self._device = device
         self._dtype = dtype
@@ -304,6 +373,7 @@ class UnlimitedOCRProcessor:
             self._device = self._device or device
             self._dtype = self._dtype or dtype
 
+        require_free_memory(self.min_free_gib, self._device)
         logger.info("Loading %s onto %s (%s)...", self.model_name, self._device, self._dtype)
 
         kwargs = {"trust_remote_code": True}
@@ -374,6 +444,7 @@ class UnlimitedOCRProcessor:
         text = re.sub(r'[ \t]{2,}', ' ', text)
         return re.sub(r'\n{3,}', '\n\n', text).strip()
 
+    @_stdout_never_raises
     def parse_images(self, image_files: List[str], output_path: Optional[str] = None) -> str:
         """Parse one or more page images into markdown."""
         if not image_files:
@@ -1004,7 +1075,8 @@ def build_processor_from_env() -> UnlimitedOCRProcessor:
     try:
         from config import (UNLIMITED_OCR_MODEL, UNLIMITED_OCR_DPI,
                             UNLIMITED_OCR_IMAGE_MODE, UNLIMITED_OCR_MAX_LENGTH,
-                            UNLIMITED_OCR_DEVICE, UNLIMITED_OCR_CACHE_DIR)
+                            UNLIMITED_OCR_DEVICE, UNLIMITED_OCR_CACHE_DIR,
+                            UNLIMITED_OCR_MIN_FREE_GB)
     except ImportError:
         UNLIMITED_OCR_MODEL = os.getenv('UNLIMITED_OCR_MODEL', DEFAULT_MODEL_NAME)
         UNLIMITED_OCR_DPI = int(os.getenv('UNLIMITED_OCR_DPI', '300'))
@@ -1012,6 +1084,7 @@ def build_processor_from_env() -> UnlimitedOCRProcessor:
         UNLIMITED_OCR_MAX_LENGTH = int(os.getenv('UNLIMITED_OCR_MAX_LENGTH', '32768'))
         UNLIMITED_OCR_DEVICE = os.getenv('UNLIMITED_OCR_DEVICE') or None
         UNLIMITED_OCR_CACHE_DIR = os.getenv('UNLIMITED_OCR_CACHE_DIR') or None
+        UNLIMITED_OCR_MIN_FREE_GB = float(os.getenv('UNLIMITED_OCR_MIN_FREE_GB', '7'))
 
     return UnlimitedOCRProcessor(
         model_name=UNLIMITED_OCR_MODEL,
@@ -1020,4 +1093,5 @@ def build_processor_from_env() -> UnlimitedOCRProcessor:
         image_mode=UNLIMITED_OCR_IMAGE_MODE,
         max_length=UNLIMITED_OCR_MAX_LENGTH,
         cache_dir=UNLIMITED_OCR_CACHE_DIR,
+        min_free_gib=UNLIMITED_OCR_MIN_FREE_GB,
     )

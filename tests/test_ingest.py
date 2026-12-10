@@ -215,6 +215,87 @@ def test_a_failed_doc_conversion_is_reported_clearly():
     raise AssertionError("expected IngestError")
 
 
+# The real convert_doc_to_docx, with only the Word subprocess faked. A real run showed Word
+# can refuse a perfectly ordinary .doc ("Office has detected a problem with this file").
+class _Proc:
+    def __init__(self, stdout="", stderr=""):
+        self.stdout, self.stderr = stdout, stderr
+
+
+def _with_fake_word(fake_run, work):
+    import subprocess
+    import utils.unlimited_ocr_processor as module
+    original = subprocess.run
+    subprocess.run = fake_run
+    try:
+        return work(module)
+    finally:
+        subprocess.run = original
+
+
+def _converter_folders():
+    return {p for p in Path(tempfile.gettempdir()).glob("doc2docx_*")}
+
+
+def test_a_refusal_by_word_is_reported_with_words_own_message_and_leaves_no_folder():
+    before = _converter_folders()
+    with tempfile.TemporaryDirectory() as tmp:
+        doc = Path(tmp) / "source.doc"
+        doc.write_bytes(b'\xd0\xcf\x11\xe0 x')
+
+        def work(module):
+            try:
+                module.convert_doc_to_docx(str(doc))
+            except RuntimeError as exc:
+                return str(exc)
+
+        message = _with_fake_word(lambda *a, **k: _Proc("ERR: Office has detected a problem with this file."), work)
+
+    assert message and "Office has detected a problem" in message and "Re-save the file as .docx" in message
+    assert _converter_folders() == before, "a failed conversion left its temp folder behind"
+
+
+def test_word_not_starting_at_all_leaves_no_folder_either():
+    before = _converter_folders()
+    with tempfile.TemporaryDirectory() as tmp:
+        doc = Path(tmp) / "source.doc"
+        doc.write_bytes(b'\xd0\xcf\x11\xe0 x')
+
+        def not_found(*a, **k):
+            raise OSError("powershell not found")
+
+        def work(module):
+            try:
+                module.convert_doc_to_docx(str(doc))
+            except RuntimeError as exc:
+                return str(exc)
+
+        message = _with_fake_word(not_found, work)
+
+    assert message and "Could not run Word" in message
+    assert _converter_folders() == before
+
+
+def test_a_successful_conversion_keeps_its_folder_for_the_caller_to_read_and_remove():
+    with tempfile.TemporaryDirectory() as tmp:
+        doc = Path(tmp) / "source.doc"
+        doc.write_bytes(b'\xd0\xcf\x11\xe0 x')
+
+        def word_succeeds(args, **kwargs):
+            # the converter's script names the output file; create it as Word would
+            script = args[-1]
+            target = script.split("SaveAs2('")[1].split("'")[0]
+            Path(target).write_bytes(b"docx")
+            return _Proc("OK")
+
+        result = _with_fake_word(word_succeeds, lambda module: module.convert_doc_to_docx(str(doc)))
+
+    try:
+        assert Path(result).read_bytes() == b"docx" and result.endswith(".docx")
+    finally:
+        shutil.rmtree(Path(result).parent, ignore_errors=True)
+
+
 # --------------------------------------------------------------------------- #
 # Failures
 # --------------------------------------------------------------------------- #

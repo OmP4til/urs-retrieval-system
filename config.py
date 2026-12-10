@@ -50,6 +50,10 @@ UNLIMITED_OCR_DPI = int(os.getenv("UNLIMITED_OCR_DPI", "300"))    # PDF rasteris
 UNLIMITED_OCR_IMAGE_MODE = os.getenv("UNLIMITED_OCR_IMAGE_MODE", "base")  # "base" or "gundam"
 UNLIMITED_OCR_MAX_LENGTH = int(os.getenv("UNLIMITED_OCR_MAX_LENGTH", "32768"))
 UNLIMITED_OCR_CACHE_DIR = os.getenv("UNLIMITED_OCR_CACHE_DIR") or None
+# Free RAM (GiB) the OCR weights need on a CPU-only machine. The weights are 6.2 GiB and are read
+# through memory mapping: measured, a load with 7.3 GiB free works and one with 6.0 GiB free kills
+# the process. Below this, a PDF job fails with a message instead. 0 turns the check off.
+UNLIMITED_OCR_MIN_FREE_GB = float(os.getenv("UNLIMITED_OCR_MIN_FREE_GB", "7"))
 
 # --------------------------------------------------------------------------- #
 # Matching thresholds

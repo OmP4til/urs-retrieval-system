@@ -86,6 +86,12 @@ separate processes. They share code through `utils/` and nothing else.
   two). The shared one is loaded once, even when threads ask at the same moment, and
   its `encode` is locked because the fast tokenizers fail if two threads use them at
   once. `tests/test_embedding_model.py` fails if anything else builds a model.
+- **Load the OCR model before the embedding model.** On a CPU-only machine the 6.2 GB OCR
+  weights only just fit; with the embedding model already loaded they do not, and the
+  process dies with an access violation and no traceback. `process_document` loads the OCR
+  processor first for a PDF, and `UnlimitedOCRProcessor.load` refuses, with a readable
+  error, when less than `UNLIMITED_OCR_MIN_FREE_GB` is free. Tests in `tests/test_jobs.py`
+  and `tests/test_ocr_processor.py` pin both.
 - **Start the API with `run_api.py`, never a bare `uvicorn`.** On Windows the
   default event loop cannot drive async psycopg, and a plain `uvicorn` hangs at
   startup. The same applies to workers: use `run_worker.py`.

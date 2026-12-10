@@ -129,7 +129,16 @@ python run_worker.py ocr             # reads uploaded PDFs with the OCR model (s
 ```
 
 Each worker process holds one embedding model (about 1.3 GB), shared by everything in
-that process, and `ocr` adds the multi-GB OCR model, so start only what you need.
+that process, and `ocr` adds the OCR model, so start only what you need.
+
+**The `ocr` worker needs about 7 GB of free RAM on a machine without a GPU.** The weights are
+6.2 GB and are read through memory mapping; with too little free memory Windows does not raise an
+error but ends the process, taking its other jobs with it. The worker therefore checks first and
+fails the job with "Not enough free memory to load the OCR model" instead; close other programs
+and upload again. Measured on a 32 GB PC running Java, pgAdmin and WSL: loading worked with
+7.3 GB free and crashed with 6.0 GB. Measured on CPU: two pages took 3.4 minutes (about 1.7 minutes
+each), after a model load of under 20 seconds. The first run after the model's authors publish an update
+downloads the new files, another 6.2 GB, so keep that much disk free.
 
 Use these scripts rather than a bare `uvicorn`: on Windows the default event
 loop cannot drive the job queue's async database driver, and `uvicorn` alone hangs
@@ -197,6 +206,7 @@ Everything is read from `.env` and defaults to the values in
 | `MASTER_DB_THRESHOLD` | `0.58` | Master database match cut-off |
 | `HISTORICAL_MATCH_THRESHOLD` | `0.60` | Historical match cut-off |
 | `UNLIMITED_OCR_DEVICE` | auto | Force `cpu` or `cuda` |
+| `UNLIMITED_OCR_MIN_FREE_GB` | `7` | Free RAM the OCR worker requires before loading the model on CPU (`0` turns the check off) |
 
 The full list, with the reasoning behind each threshold, is in
 [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md#11-configuration-reference).

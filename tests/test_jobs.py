@@ -382,6 +382,79 @@ def test_an_upload_path_outside_the_uploads_directory_fails_the_job():
     assert services.vectorstore.saved == []
 
 
+# A PDF job, with the OCR processor and the vector store replaced by recorders. The order they are
+# touched in matters: a real run died because the embedding model (inside the vector store) was
+# loaded first and left too little RAM for the 6.2 GB of OCR weights.
+PDF_TEXT = ("The tablet coating system shall provide an inlet air temperature range of 40 to 80 degrees Celsius.\n"
+            "All product contact parts shall be made of stainless steel 316L with material certificates.\n"
+            "The control system shall record every alarm in an audit trail that cannot be edited.\n"
+            "The supplier shall provide a factory acceptance test protocol before shipment of the machine.\n")
+
+
+class FakePdfProcessor(UnlimitedOCRProcessor):
+    """The real rule-based structuring, with only the model's two steps replaced."""
+
+    def __init__(self, events, load_error=None):
+        super().__init__(lazy=True)
+        self.events, self.load_error = events, load_error
+
+    def load(self):
+        self.events.append("ocr model")
+        if self.load_error:
+            raise self.load_error
+
+    def parse_document(self, path):
+        self.events.append("parse pdf")
+        return PDF_TEXT
+
+
+class RecordingServices(jobs.Services):
+    """Services that note when the vector store (and so the embedding model) is first touched."""
+    events = None
+
+    @property
+    def vectorstore(self):
+        self.events.append("vector store")
+        return super().vectorstore
+
+
+def pdf_services(load_error=None):
+    events = []
+    base = make_services(processor=FakePdfProcessor(events, load_error))
+    services = RecordingServices(repository=base._repository, store=base._store, master_db=base._master_db,
+                                 vectorstore=base._vectorstore, processor=base._processor,
+                                 responses=base._responses)
+    services._tmp = base._tmp
+    services._uploads_dir = base._uploads_dir
+    services.events = events
+    return services, events
+
+
+def test_a_pdf_loads_the_ocr_model_before_the_vector_store():
+    services, events = pdf_services()
+    job_id, _, all_jobs = run_process(services, mode="store", name="source.pdf", content=b"%PDF-1.4 fake")
+    assert all_jobs[job_id]['status'] == 'succeeded', services.store.get_progress(job_id)['error']
+    assert events.index("ocr model") < events.index("vector store"), events
+
+
+def test_a_word_document_never_touches_the_ocr_model():
+    services, events = pdf_services()
+    run_process(services, mode="store")
+    assert "ocr model" not in events and "parse pdf" not in events
+
+
+def test_too_little_memory_for_the_ocr_model_fails_the_job_with_a_readable_reason():
+    from utils.unlimited_ocr_processor import InsufficientMemoryError
+    error = InsufficientMemoryError("Not enough free memory to load the OCR model: 5.0 GB free, about 7.0 GB needed.")
+    services, events = pdf_services(load_error=error)
+    job_id, _, all_jobs = run_process(services, mode="store", name="source.pdf", content=b"%PDF-1.4 fake")
+
+    assert all_jobs[job_id]['status'] == 'failed'
+    assert "Not enough free memory" in services.store.get_progress(job_id)['error']
+    assert "vector store" not in events                       # nothing else was loaded on top of it
+    assert (Path(services.uploads_dir) / "abc123" / "source.pdf").exists()      # the upload is kept for a retry
+
+
 def test_a_rerun_of_an_upload_job_replaces_its_result_rather_than_adding_one():
     """A recovered job runs again; saving must be an overwrite."""
     services = make_services()
