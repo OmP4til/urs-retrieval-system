@@ -4,11 +4,6 @@
   gap: var(--space-5);
 }
 
-.crumb {
-  color: var(--grey-1);
-  font-size: 0.9rem;
-}
-
 .title {
   overflow-wrap: anywhere;
 }

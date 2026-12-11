@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 
 import { ApiError, isCommentsResult, isIngestResult, isMatchResult, type JobResult } from '@/api'
 import { Button, ErrorBanner, Spinner, StatusPill } from '@/components/ui'
@@ -78,6 +78,9 @@ export function JobView({ jobId, embedded = false }: JobViewProps) {
       <div className={styles.heading}>
         <Heading>{jobTitle(data)}</Heading>
         <StatusPill status={data.status} />
+        {!embedded && data.document_id !== null ? (
+          <Link to={`/documents/${data.document_id}`}>View this document</Link>
+        ) : null}
       </div>
 
       {data.status === 'queued' || data.status === 'running' ? <JobProgress job={data} /> : null}

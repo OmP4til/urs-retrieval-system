@@ -40,12 +40,7 @@ export function DocumentPage() {
 
   return (
     <div className={styles.page}>
-      <div>
-        <p className={styles.crumb}>
-          <Link to="/documents">Documents</Link> ›
-        </p>
-        <h1 className={styles.title}>{document.name}</h1>
-      </div>
+      <h1 className={styles.title}>{document.name}</h1>
 
       <div className={styles.summary}>
         <Metric label="Requirements" value={document.requirement_count} />
