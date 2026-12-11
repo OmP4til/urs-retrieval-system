@@ -1,6 +1,6 @@
 """Response models. They document the API and keep its shapes stable."""
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -84,13 +84,63 @@ class ResponseBody(BaseModel):
     @field_validator("author")
     @classmethod
     def tidy_author(cls, value: Optional[str]) -> Optional[str]:
-        if value is None:
-            return None
-        # Control characters become spaces (a tab between two words must not glue them
-        # together), then runs of whitespace collapse to one.
-        spaced = "".join(" " if ch < " " or ch == "\x7f" else ch for ch in value)
-        cleaned = " ".join(spaced.split())
-        return cleaned or None
+        return _tidy_author(value)
+
+
+def _tidy_author(value: Optional[str]) -> Optional[str]:
+    """A display name with control characters turned into spaces and whitespace collapsed."""
+    if value is None:
+        return None
+    # Control characters become spaces (a tab between two words must not glue them
+    # together), then runs of whitespace collapse to one.
+    spaced = "".join(" " if ch < " " or ch == "\x7f" else ch for ch in value)
+    cleaned = " ".join(spaced.split())
+    return cleaned or None
+
+
+class FeedbackItem(BaseModel):
+    """One verdict: this requirement's match is right, wrong, or the verdict is withdrawn."""
+    requirement_id: int
+    verdict: Literal["correct", "incorrect", "cleared"]
+    # What the reviewer was looking at, kept so a confirmed match can be shown again.
+    layer: Literal["master", "historical"]
+    matched_requirement: str = Field(min_length=1, max_length=MAX_TEXT_CHARS)
+    match_source: Optional[str] = Field(default=None, max_length=1000)
+    deviation_id: Optional[str] = Field(default=None, max_length=200)
+    comments: Optional[str] = Field(default=None, max_length=MAX_TEXT_CHARS)
+    similarity: Optional[float] = Field(default=None, ge=0, le=1)
+
+
+class FeedbackBody(BaseModel):
+    items: List[FeedbackItem] = Field(min_length=1, max_length=500)
+    # A self-declared display name. There is no login, so this is a label, not proof.
+    author: Optional[str] = Field(default=None, max_length=MAX_AUTHOR_CHARS)
+
+    @field_validator("author")
+    @classmethod
+    def tidy_author(cls, value: Optional[str]) -> Optional[str]:
+        return _tidy_author(value)
+
+
+class FeedbackVerdict(BaseModel):
+    """A reviewer's current verdict on one requirement's match."""
+    requirement_id: int
+    matched_requirement: str
+    verdict: str
+    layer: str
+    author: Optional[str] = None
+    created_at: Optional[str] = None
+
+
+class FeedbackSummary(BaseModel):
+    """What reviewers have taught the system so far."""
+    total: int
+    correct: int
+    incorrect: int
+    base_threshold: float
+    # The historical accept threshold matching uses now (learned when there is enough evidence).
+    threshold_in_use: float
+    learned_threshold: Optional[Dict[str, Any]] = None
 
 
 class ReviewerResponse(BaseModel):

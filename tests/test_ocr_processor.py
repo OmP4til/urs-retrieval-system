@@ -173,8 +173,99 @@ def test_the_environment_builds_a_processor_with_the_configured_minimum():
     assert module.build_processor_from_env().min_free_gib == config.UNLIMITED_OCR_MIN_FREE_GB == 7.0
 
 
+FULL_HASH = "17613a82366d5139300f00cf8984aef90dbfe57f"
+
+
+def load_with_fake_transformers(**processor_args):
+    """Run a real load() against a stand-in `transformers`, and return what it was asked for."""
+    calls = []
+
+    class FakeModel:
+        def eval(self):
+            return self
+
+        def cuda(self):
+            return self
+
+    class FakeAuto:
+        @staticmethod
+        def from_pretrained(name, **kwargs):
+            calls.append((name, kwargs))
+            return FakeModel()
+
+    class FakeTokenizer(FakeAuto):
+        pass
+
+    fake = type(sys)("transformers")
+    fake.AutoModel, fake.AutoTokenizer = FakeAuto, FakeTokenizer
+    original = sys.modules.get("transformers")
+    sys.modules["transformers"] = fake
+    try:
+        UnlimitedOCRProcessor(lazy=True, device="cuda", dtype=object(), **processor_args).load()
+    finally:
+        if original is None:
+            del sys.modules["transformers"]
+        else:
+            sys.modules["transformers"] = original
+    return calls
+
+
+def test_the_default_revision_is_one_full_commit_hash():
+    import re
+    assert module.DEFAULT_MODEL_REVISION == FULL_HASH
+    assert re.fullmatch(r"[0-9a-f]{40}", module.DEFAULT_MODEL_REVISION)
+
+
+def test_the_tokenizer_and_the_weights_are_both_loaded_at_the_pinned_revision():
+    calls = load_with_fake_transformers()
+    assert len(calls) == 2                                        # tokenizer and model
+    for name, kwargs in calls:
+        assert name == "baidu/Unlimited-OCR"
+        assert kwargs["revision"] == FULL_HASH, "remote code and weights must come from one commit"
+        assert kwargs["trust_remote_code"] is True
+
+
+def test_a_different_revision_is_passed_through_as_given():
+    other = "8249d20b2822" + "0" * 28
+    assert all(kw["revision"] == other for _, kw in load_with_fake_transformers(revision=other))
+
+
+def test_a_local_folder_is_loaded_without_a_revision():
+    with tempfile.TemporaryDirectory() as folder:
+        calls = load_with_fake_transformers(model_name=folder)
+    assert len(calls) == 2 and all("revision" not in kw for _, kw in calls)
+
+
+def test_no_revision_means_the_default_branch_and_a_branch_name_is_warned_about():
+    import logging
+
+    class Capture(logging.Handler):
+        def __init__(self):
+            super().__init__()
+            self.messages = []
+
+        def emit(self, record):
+            self.messages.append(record.getMessage())
+
+    capture = Capture()
+    module.logger.addHandler(capture)
+    try:
+        assert all("revision" not in kw for _, kw in load_with_fake_transformers(revision=None))
+        assert not any("not a commit" in m for m in capture.messages)
+        assert all(kw["revision"] == "main" for _, kw in load_with_fake_transformers(revision="main"))
+        assert any("not a commit" in m and "'main'" in m for m in capture.messages)
+    finally:
+        module.logger.removeHandler(capture)
+
+
+def test_the_environment_builds_a_processor_with_the_configured_revision():
+    import config
+    assert config.UNLIMITED_OCR_REVISION == FULL_HASH
+    assert module.build_processor_from_env().revision == FULL_HASH
+
+
 if __name__ == "__main__":
-    tests = [(n, f) for n, f in sorted(globals().items())
+    tests =[(n, f) for n, f in sorted(globals().items())
              if n.startswith("test_") and callable(f)]
     failed = 0
     for name, fn in tests:

@@ -9,7 +9,7 @@ import json
 import numpy as np
 from typing import List, Dict, Any, Optional
 import psycopg2
-from psycopg2.extras import Json
+from psycopg2.extras import Json, execute_values
 from dotenv import load_dotenv
 
 from utils.embedding_model import get_embedding_model
@@ -18,7 +18,12 @@ from datetime import datetime
 
 load_dotenv()
 
-# Recall/speed knob for the HNSW vector index; see search_similar_requirements.
+# Recall/speed knob for the HNSW vector index; see _open_search_cursor.
+#
+# Measured on 300,000 stored requirements (1,000 documents) against exact brute force: 200 finds
+# the exact best match for 99.7% of queries and makes the same found/accepted decision for all of
+# them, at about 9 ms a query. Do not raise it past ~300 without re-measuring: at 400 and above
+# Postgres judged a full table scan cheaper than the index and queries took 1.2 s each.
 HNSW_EF_SEARCH = int(os.getenv("HNSW_EF_SEARCH", "200"))
 
 
@@ -75,6 +80,47 @@ class PostgresVectorStoreGemini:
                     (document_name,))
         return {self._requirement_key(row[0]) for row in cur.fetchall()}
 
+    # How many texts the model embeds per call. Measured on 8 CPU cores: 8, 16 and 32 are all
+    # within 5% of each other (about 17 texts a second, three times one at a time); 64 is slower.
+    EMBED_BATCH_SIZE = 32
+
+    @staticmethod
+    def _vector_literal(vector) -> str:
+        return '[' + ','.join(map(str, np.asarray(vector).tolist())) + ']'
+
+    def _embed_texts(self, cur, texts: List[str]) -> List[str]:
+        """
+        pgvector literals for ``texts``, in order, at the least cost.
+
+        Embedding is the slow step (about 60 ms a text on CPU even when batched), so:
+
+        * a text already stored, in any document, reuses its stored vector. The vector
+          depends only on the text, so this is exact, and URS documents repeat each
+          other's standard sentences;
+        * the same text twice in one call is embedded once;
+        * what is left goes through the model in batches, not one call each (3x faster).
+
+        Symmetric prefix - see ``add_requirements``.
+        """
+        unique = list(dict.fromkeys(texts))
+        known: Dict[str, str] = {}
+        if unique:
+            cur.execute(
+                "SELECT DISTINCT ON (requirement) requirement, embedding::text "
+                "FROM requirements WHERE requirement = ANY(%s) AND embedding IS NOT NULL",
+                (unique,))
+            known = {requirement: vector for requirement, vector in cur.fetchall()}
+        missing = [t for t in unique if t not in known]
+        if missing:
+            encoded = self.model.encode(
+                ["query: " + normalise_for_embedding(t) for t in missing],
+                batch_size=self.EMBED_BATCH_SIZE, show_progress_bar=False)
+            for text, vector in zip(missing, encoded):
+                known[text] = self._vector_literal(vector)
+        self.last_embed_stats = {'texts': len(texts), 'reused': len(unique) - len(missing),
+                                 'embedded': len(missing)}
+        return [known[t] for t in texts]
+
     def add_requirements(self, requirements: List[str], document_name: str,
                         comments: Optional[str] = None,
                         matched_document_name: Optional[str] = None,
@@ -100,46 +146,37 @@ class PostgresVectorStoreGemini:
             cur = conn.cursor()
 
             seen = self._existing_requirement_keys(cur, document_name) if skip_duplicates else set()
-            added = 0
             skipped = 0
 
+            fresh = []
             for req in requirements:
                 key = self._requirement_key(req)
                 if skip_duplicates and (not key or key in seen):
                     skipped += 1
                     continue
                 seen.add(key)
+                fresh.append(req)
 
-                # Symmetric prefix: this store is searched requirement-against-
-                # requirement, not short-query-against-document. Storing with
-                # "passage:" while searching with "query:" cost 0.07 cosine even
-                # on identical text - 1.000 became 0.930, which calibrates to
-                # 0.72 and fell below the match threshold.
-                embedding = self.model.encode("query: " + normalise_for_embedding(req))
-                embedding_str = '[' + ','.join(map(str, embedding.tolist())) + ']'
-                
-                # Create metadata
-                metadata = {
-                    'source': document_name,
-                    'extraction_method': 'gemini_holistic',
-                    'processed_at': str(datetime.now())
-                }
-                
-                # Insert requirement
-                cur.execute("""
-                    INSERT INTO requirements 
-                    (requirement, embedding, metadata, document_name, comments, matched_document_name, extraction_type)
-                    VALUES (%s, %s::vector, %s, %s, %s, %s, %s)
-                """, (
-                    req,
-                    embedding_str,
-                    Json(metadata),
-                    document_name,
-                    comments,
-                    matched_document_name,
-                    'holistic'
-                ))
-                added += 1
+            # Symmetric prefix: this store is searched requirement-against-
+            # requirement, not short-query-against-document. Storing with
+            # "passage:" while searching with "query:" cost 0.07 cosine even
+            # on identical text - 1.000 became 0.930, which calibrates to
+            # 0.72 and fell below the match threshold.
+            vectors = self._embed_texts(cur, fresh)
+
+            metadata = Json({
+                'source': document_name,
+                'extraction_method': 'gemini_holistic',
+                'processed_at': str(datetime.now())
+            })
+            execute_values(cur, """
+                INSERT INTO requirements
+                (requirement, embedding, metadata, document_name, comments, matched_document_name, extraction_type)
+                VALUES %s
+            """, [(req, vector, metadata, document_name, comments, matched_document_name, 'holistic')
+                  for req, vector in zip(fresh, vectors)],
+                template="(%s, %s::vector, %s, %s, %s, %s, %s)", page_size=500)
+            added = len(fresh)
 
             conn.commit()
             cur.close()
@@ -181,22 +218,13 @@ class PostgresVectorStoreGemini:
             cur = conn.cursor()
 
             seen = self._existing_requirement_keys(cur, document_name) if skip_duplicates else set()
-            added = 0
             skipped = 0
 
-            # Debug: log first pair structure to file
-            if requirement_comment_pairs:
-                with open('c:\\vv\\db_debug.log', 'w', encoding='utf-8') as f:
-                    f.write(f"Total pairs: {len(requirement_comment_pairs)}\n\n")
-                    f.write(f"First pair:\n{requirement_comment_pairs[0]}\n\n")
-                    f.write(f"First pair keys: {requirement_comment_pairs[0].keys()}\n\n")
-                    f.write(f"First pair type: {type(requirement_comment_pairs[0])}\n")
-                print(f"­ƒöì DEBUG: First pair structure logged to c:\\vv\\db_debug.log")
-            
+            pending = []          # (text, metadata, comments_json), in document order
             for pair in requirement_comment_pairs:
                 requirement_obj = pair.get('requirement', {})
                 associated_comments = pair.get('comments', [])
-                
+
                 # Extract requirement text
                 req_text = requirement_obj.get('text', '')
                 if not req_text:
@@ -208,11 +236,7 @@ class PostgresVectorStoreGemini:
                     skipped += 1
                     continue
                 seen.add(key)
-                
-                # Symmetric prefix - see add_requirements.
-                embedding = self.model.encode("query: " + normalise_for_embedding(req_text))
-                embedding_str = '[' + ','.join(map(str, embedding.tolist())) + ']'
-                
+
                 # Create metadata with requirement details
                 metadata = {
                     'source': document_name,
@@ -223,7 +247,7 @@ class PostgresVectorStoreGemini:
                     'confidence': float(requirement_obj.get('confidence', 0.8)),  # Convert to Python float
                     'source_context': requirement_obj.get('source_context', '')
                 }
-                
+
                 # Format individual comments for this specific requirement
                 individual_comments = None
                 if associated_comments:
@@ -231,16 +255,16 @@ class PostgresVectorStoreGemini:
                     cleaned_comments = []
                     for comment in associated_comments:
                         cleaned_comment = {}
-                        for key, value in comment.items():
+                        for field, value in comment.items():
                             # Convert numpy types to Python native types
                             if hasattr(value, 'item'):  # numpy scalar
-                                cleaned_comment[key] = float(value.item())
+                                cleaned_comment[field] = float(value.item())
                             elif isinstance(value, (int, float, str, bool, type(None))):
-                                cleaned_comment[key] = value
+                                cleaned_comment[field] = value
                             else:
-                                cleaned_comment[key] = str(value)
+                                cleaned_comment[field] = str(value)
                         cleaned_comments.append(cleaned_comment)
-                    
+
                     comments_data = {
                         'count': len(cleaned_comments),
                         'comments': cleaned_comments,
@@ -248,22 +272,20 @@ class PostgresVectorStoreGemini:
                         'authors': list(set(c.get('author', 'Unknown') for c in cleaned_comments))
                     }
                     individual_comments = json.dumps(comments_data)
-                
-                # Insert requirement with its specific comments
-                cur.execute("""
-                    INSERT INTO requirements 
-                    (requirement, embedding, metadata, document_name, comments, matched_document_name, extraction_type)
-                    VALUES (%s, %s::vector, %s, %s, %s, %s, %s)
-                """, (
-                    req_text,
-                    embedding_str,
-                    Json(metadata),
-                    document_name,
-                    individual_comments,
-                    matched_document_name,
-                    'precise_pairing'
-                ))
-                added += 1
+
+                pending.append((req_text, metadata, individual_comments))
+
+            # Symmetric prefix - see add_requirements. One batch for the whole document.
+            vectors = self._embed_texts(cur, [text for text, _, _ in pending])
+            execute_values(cur, """
+                INSERT INTO requirements
+                (requirement, embedding, metadata, document_name, comments, matched_document_name, extraction_type)
+                VALUES %s
+            """, [(text, vector, Json(metadata), document_name, comments, matched_document_name,
+                   'precise_pairing')
+                  for (text, metadata, comments), vector in zip(pending, vectors)],
+                template="(%s, %s::vector, %s, %s, %s, %s, %s)", page_size=500)
+            added = len(pending)
 
             conn.commit()
             cur.close()
@@ -284,11 +306,73 @@ class PostgresVectorStoreGemini:
             traceback.print_exc()
             return False
     
+    # The columns a search returns. The vector itself is never fetched: it is 1024 floats a
+    # row that nobody reads.
+    _SEARCH_COLUMNS = ("requirement, metadata, document_name, comments, matched_document_name, "
+                       "extraction_type, created_at")
+
+    def _open_search_cursor(self):
+        """A connection set up for similarity search. Returns (connection, cursor)."""
+        conn = psycopg2.connect(**self.connection_params)
+        cur = conn.cursor()
+        # Raise HNSW search breadth. The default (40) is tuned for speed; this workload
+        # cares about recall, and the cost is small. Below ~1000 rows Postgres picks a
+        # sequential scan anyway, which is exact.
+        try:
+            cur.execute("SET hnsw.ef_search = %s", (HNSW_EF_SEARCH,))
+        except psycopg2.Error:
+            conn.rollback()   # index type without this knob
+        # With "exclude this document" in the WHERE clause, the index hands back its nearest
+        # rows and the filter then drops some. Iterative scanning (pgvector 0.8) keeps going
+        # until the LIMIT is met instead of returning too few. Out-of-order results are fine:
+        # they are sorted below.
+        try:
+            cur.execute("SET hnsw.iterative_scan = relaxed_order")
+        except psycopg2.Error:
+            conn.rollback()   # pgvector older than 0.8
+        return conn, cur
+
+    def _nearest(self, cur, vector_literal: str, top_k: int, threshold: float,
+                 exclude_document: Optional[str]) -> List[Dict[str, Any]]:
+        """The ``top_k`` stored requirements nearest to one vector, best first, above ``threshold``."""
+        where_clause = ""
+        params = [vector_literal]
+        if exclude_document:
+            where_clause = "WHERE document_name IS DISTINCT FROM %s"
+            params.append(exclude_document)
+        params.extend([vector_literal, min(top_k * 10, 200)])
+
+        # <=> is cosine distance (0 = identical, 2 = opposite).
+        cur.execute(f"""
+            SELECT {self._SEARCH_COLUMNS}, embedding <=> %s::vector AS distance
+            FROM requirements
+            {where_clause}
+            ORDER BY embedding <=> %s::vector
+            LIMIT %s
+        """, tuple(params))
+
+        formatted = []
+        for row in cur.fetchall():
+            # Calibrated so unrelated text scores ~0 - see utils/similarity.
+            similarity = calibrate_from_distance(float(row[7]))
+            if similarity >= threshold:
+                formatted.append({
+                    'requirement': row[0],
+                    'metadata': row[1],
+                    'document_name': row[2],
+                    'comments': row[3],
+                    'matched_document_name': row[4],
+                    'extraction_type': row[5],
+                    'created_at': row[6],
+                    'similarity_score': similarity
+                })
+        formatted.sort(key=lambda x: x['similarity_score'], reverse=True)
+        return formatted[:top_k]
+
     def search_similar_requirements(self, query: str, top_k: int = 5, threshold: float = 0.4,
                                     exclude_document: str = None) -> List[Dict[str, Any]]:
         """
-        Search for similar requirements using pgvector's built-in similarity search.
-        OPTIMIZED: Uses pgvector's cosine distance operator for efficient search.
+        Search for similar requirements using pgvector's cosine distance.
 
         Args:
             query: Search query
@@ -301,103 +385,53 @@ class PostgresVectorStoreGemini:
 
         Returns:
             List of similar requirements with semantic similarity scores
+
+        One text at a time embeds it with the model. To search for many, use
+        ``search_by_vectors`` with vectors you already have.
         """
         try:
-            conn = psycopg2.connect(**self.connection_params)
-            cur = conn.cursor()
-
-            # Raise HNSW search breadth. The default (40) is tuned for speed;
-            # this workload cares about recall, and the cost is negligible.
-            # Below ~1000 rows Postgres picks a sequential scan anyway, which
-            # is exact - this only takes effect once the table is large enough
-            # for the planner to use the index.
-            try:
-                cur.execute("SET hnsw.ef_search = %s", (HNSW_EF_SEARCH,))
-            except psycopg2.Error:
-                conn.rollback()   # index type without this knob
-
-            # First check if there are any requirements in the database
-            cur.execute("SELECT COUNT(*) FROM requirements")
-            total_count = cur.fetchone()[0]
-            print(f"­ƒôè PostgreSQL database has {total_count} requirements")
-            
-            if total_count == 0:
-                print("ÔÜá´©Å No historical requirements in PostgreSQL database yet")
-                cur.close()
-                conn.close()
-                return []
-            
-            # Generate query embedding with E5 query prefix for search
-            query_embedding = self.model.encode(["query: " + normalise_for_embedding(query)])[0]
-            embedding_str = '[' + ','.join(map(str, query_embedding.tolist())) + ']'
-            
-            # Use pgvector's <=> operator for cosine distance
-            # <=> returns cosine distance (0 = identical, 2 = opposite)
-            # We convert to similarity: similarity = 1 - distance
-            # Limit to top_k*10 candidates to scan (reasonable performance)
-            where_clause = ""
-            params = [embedding_str]
-            if exclude_document:
-                where_clause = "WHERE document_name IS DISTINCT FROM %s"
-                params.append(exclude_document)
-            params.extend([embedding_str, min(top_k * 10, 200)])
-
-            cur.execute(f"""
-                SELECT
-                    requirement,
-                    metadata,
-                    document_name,
-                    comments,
-                    matched_document_name,
-                    extraction_type,
-                    created_at,
-                    embedding,
-                    embedding <=> %s::vector as distance
-                FROM requirements
-                {where_clause}
-                ORDER BY embedding <=> %s::vector
-                LIMIT %s
-            """, tuple(params))
-            
-            results = cur.fetchall()
-            print(f"­ƒöì Scanned {len(results)} candidate requirements from PostgreSQL")
-            
-            # Calculate similarity scores and filter by threshold
-            formatted_results = []
-            for row in results:
-                distance = float(row[8])
-                # Calibrated so unrelated text scores ~0 - see utils/similarity.
-                similarity = calibrate_from_distance(distance)
-                
-                if similarity >= threshold:
-                    formatted_results.append({
-                        'requirement': row[0],
-                        'metadata': row[1],
-                        'document_name': row[2],
-                        'comments': row[3],
-                        'matched_document_name': row[4],
-                        'extraction_type': row[5],
-                        'created_at': row[6],
-                        'similarity_score': similarity
-                    })
-            
-            # Sort by similarity (highest first) and limit to top_k
-            formatted_results.sort(key=lambda x: x['similarity_score'], reverse=True)
-            final_results = formatted_results[:top_k]
-            
-            print(f"Ô£à Found {len(final_results)} PostgreSQL matches above threshold {threshold}")
-            
-            cur.close()
-            conn.close()
-            
-            return final_results
-            
+            # E5 query prefix, as stored: see add_requirements.
+            vector = self.model.encode(["query: " + normalise_for_embedding(query)])[0]
+            return self.search_by_vectors([vector], top_k, threshold, exclude_document)[0]
         except Exception as e:
-            print(f"ÔØî Error searching requirements: {e}")
+            print(f"Error searching requirements: {e}")
             import traceback
             traceback.print_exc()
             return []
-    
+
+    def search_by_vectors(self, vectors, top_k: int = 5, threshold: float = 0.4,
+                          exclude_document: Optional[str] = None) -> List[List[Dict[str, Any]]]:
+        """
+        The nearest stored requirements for each of many vectors, over one connection.
+
+        ``vectors`` are embeddings made the way stored ones are (see ``add_requirements``).
+        Returns one result list per vector, in order, shaped like ``search_similar_requirements``.
+        Nothing is embedded here, so this costs a few milliseconds a vector however large the
+        store is.
+        """
+        conn, cur = self._open_search_cursor()
+        try:
+            return [self._nearest(cur, vector if isinstance(vector, str) else self._vector_literal(vector),
+                                  top_k, threshold, exclude_document)
+                    for vector in vectors]
+        finally:
+            cur.close()
+            conn.close()
+
+    def get_embeddings(self, requirement_ids: List[int]) -> Dict[int, np.ndarray]:
+        """The stored vectors for these row ids, as ``{id: float32 array}``."""
+        if not requirement_ids:
+            return {}
+        conn = psycopg2.connect(**self.connection_params)
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT id, embedding::text FROM requirements "
+                        "WHERE id = ANY(%s) AND embedding IS NOT NULL", (list(requirement_ids),))
+            return {row_id: np.array(vector[1:-1].split(','), dtype=np.float32)
+                    for row_id, vector in cur.fetchall()}
+        finally:
+            conn.close()
+
     def get_all_requirements(self) -> List[Dict[str, Any]]:
         """Get all requirements from the database"""
         try:

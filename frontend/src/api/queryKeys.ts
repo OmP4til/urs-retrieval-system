@@ -9,6 +9,8 @@ export const queryKeys = {
   requirements: (documentId: number, onlyCommented: boolean) =>
     ['documents', documentId, 'requirements', { onlyCommented }] as const,
   responses: (documentId: number) => ['documents', documentId, 'responses'] as const,
+  feedback: (documentId: number) => ['documents', documentId, 'feedback'] as const,
+  feedbackSummary: ['feedback-summary'] as const,
   responseHistory: (documentId: number, requirementId: number) =>
     ['documents', documentId, 'responses', requirementId, 'history'] as const,
   job: (jobId: number) => ['jobs', jobId] as const,

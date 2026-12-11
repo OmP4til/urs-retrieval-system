@@ -1,27 +1,36 @@
+import { useMutation } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
-import type { MatchResult } from '@/api'
+import { matchDocument, type MatchResult } from '@/api'
 import { Button, ErrorBanner, Metric, Notice } from '@/components/ui'
 import { downloadCsv } from '@/lib/download'
+import { pluralize } from '@/lib/format'
 import { sortBySimilarity } from '@/lib/sort'
 
 import { AuthorField } from './AuthorField'
 import { allResultsCsv, csvFileName, tableCsv } from './exportCsv'
+import { LearningNote } from './LearningNote'
 import { LiveBadge } from './LiveBadge'
 import styles from './MatchResults.module.css'
 import { ResultTable } from './ResultTable'
 import { TABLE_ORDER, TABLES, type TableId } from './tableSpecs'
 import { useAuthorName } from './useAuthorName'
+import { useFeedback } from './useFeedback'
 import { useResponses } from './useResponses'
 
 interface MatchResultsProps {
   result: MatchResult
+  /** Called with the new job's id once "Match again" has queued one; the caller shows it. */
+  onMatchAgain?: (jobId: number) => void
 }
 
 /** The outcome of matching a document: the counts, the three tables, and the exports. */
-export function MatchResults({ result }: MatchResultsProps) {
+export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
   const [author, setAuthor] = useAuthorName()
   const responses = useResponses(result.document.id, author)
+  const feedback = useFeedback(result.document.id, author)
+  const rematch = useMutation({ mutationFn: matchDocument })
+  const documentId = result.document.id
   const { counts } = result
 
   // Strongest match first, as in the previous app. Sorted once per result.
@@ -65,6 +74,8 @@ export function MatchResults({ result }: MatchResultsProps) {
         Each requirement appears in exactly one table, strongest match first.
       </p>
 
+      {result.learning ? <LearningNote learning={result.learning} /> : null}
+
       <div className={styles.collab}>
         {result.document.id === null ? (
           <Notice tone="warning">
@@ -83,6 +94,42 @@ export function MatchResults({ result }: MatchResultsProps) {
             </div>
           </>
         )}
+        {documentId !== null ? (
+          <Notice>
+            Mark a match <strong>Correct</strong> or <strong>Wrong</strong> and the system remembers
+            it for this requirement and any near-identical one, in every document. Tick several rows
+            to mark them together.
+          </Notice>
+        ) : null}
+        {feedback.savedCount > 0 && documentId !== null ? (
+          <Notice tone="success">
+            {pluralize(feedback.savedCount, 'verdict')} saved. They apply the next time this
+            document is matched.{' '}
+            {onMatchAgain ? (
+              <Button
+                disabled={rematch.isPending}
+                onClick={() =>
+                  rematch.mutate(documentId, {
+                    onSuccess: (created) => onMatchAgain(created.job_id),
+                  })
+                }
+              >
+                Match again now
+              </Button>
+            ) : null}
+          </Notice>
+        ) : null}
+        {rematch.isError ? (
+          <ErrorBanner title="Could not start the match">{rematch.error.message}</ErrorBanner>
+        ) : null}
+        {feedback.error ? (
+          <ErrorBanner
+            title="That verdict was not saved"
+            action={<Button onClick={feedback.dismissError}>Dismiss</Button>}
+          >
+            {feedback.error}
+          </ErrorBanner>
+        ) : null}
         {responses.loadError ? (
           <ErrorBanner
             title="Could not load the saved responses"
@@ -100,6 +147,7 @@ export function MatchResults({ result }: MatchResultsProps) {
           spec={TABLES[tableId]}
           rows={sorted[tableId]}
           responses={responses}
+          feedback={feedback}
           onDownload={() =>
             downloadCsv(
               csvFileName(TABLES[tableId].fileStem, documentName),

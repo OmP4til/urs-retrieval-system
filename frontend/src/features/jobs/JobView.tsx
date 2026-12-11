@@ -1,3 +1,5 @@
+import { useNavigate } from 'react-router-dom'
+
 import { ApiError, isCommentsResult, isIngestResult, isMatchResult, type JobResult } from '@/api'
 import { Button, ErrorBanner, Spinner, StatusPill } from '@/components/ui'
 import { MatchResults } from '@/features/matches'
@@ -12,7 +14,12 @@ import { useJob } from './useJob'
 import { useJobResult } from './useJobResult'
 
 function ResultView({ result }: { result: JobResult }) {
-  if (isMatchResult(result)) return <MatchResults result={result} />
+  const navigate = useNavigate()
+  if (isMatchResult(result)) {
+    return (
+      <MatchResults result={result} onMatchAgain={(jobId) => void navigate(`/jobs/${jobId}`)} />
+    )
+  }
   if (isCommentsResult(result)) return <CommentsView result={result} />
   if (isIngestResult(result)) {
     return (

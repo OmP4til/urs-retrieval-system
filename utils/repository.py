@@ -90,6 +90,20 @@ class RequirementsRepository:
         rows = self._query("SELECT document_name FROM requirements WHERE id = %s", (requirement_id,))
         return rows[0][0] if rows else None
 
+    def get_requirement_texts_and_vectors(self, requirement_ids: List[int]) -> Dict[int, Dict[str, Any]]:
+        """
+        ``{id: {text, document_name, vector}}`` for these rows. The vector is the stored embedding,
+        read as plain numbers: nothing is embedded, so the API can call this.
+        """
+        if not requirement_ids:
+            return {}
+        rows = self._query(
+            "SELECT id, requirement, document_name, embedding::text FROM requirements "
+            "WHERE id = ANY(%s)", (list(requirement_ids),))
+        return {row[0]: {'text': row[1], 'document_name': row[2],
+                         'vector': [float(x) for x in row[3][1:-1].split(',')] if row[3] else None}
+                for row in rows}
+
     def get_requirements(self, document_name: str, only_commented: bool = False,
                          limit: Optional[int] = None, offset: int = 0) -> List[Dict[str, Any]]:
         """A document's requirements in stored order, matched on the exact name."""

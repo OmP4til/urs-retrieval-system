@@ -214,6 +214,61 @@ async def save_response(request: Request, document_id: int, requirement_id: int,
     return response
 
 
+def _as_feedback_verdict(row: dict) -> dict:
+    return {'requirement_id': row['requirement_id'], 'matched_requirement': row['matched_text'],
+            'verdict': row['verdict'], 'layer': row['layer'], 'author': row['author'],
+            'created_at': row.get('created_at')}
+
+
+@router.get("/documents/{document_id}/feedback", response_model=List[schemas.FeedbackVerdict])
+async def list_feedback(request: Request, document_id: int):
+    """
+    The reviewers' current verdicts on this document's matches: correct or incorrect, newest
+    word on each requirement/match pair. A withdrawn verdict is not listed.
+    """
+    await _require_document(request, document_id)
+    rows = await run_in_threadpool(_services(request).feedback.current_for_document, document_id)
+    return [_as_feedback_verdict(row) for row in rows if row['verdict'] != 'cleared']
+
+
+@router.put("/documents/{document_id}/feedback", response_model=List[schemas.FeedbackVerdict])
+async def save_feedback(request: Request, document_id: int, body: schemas.FeedbackBody):
+    """
+    Record verdicts on matches: "this match is correct", "this match is wrong", or withdraw
+    one (``cleared``). Appended, never edited, so the record is complete.
+
+    Verdicts take effect the next time the document is matched (queue one with
+    ``POST /documents/{id}/match``): confirmed matches are used as confirmed, wrong ones are
+    not offered again, and near-identical requirements in any document follow suit.
+    """
+    from utils.feedback import prepare_item
+    svc = _services(request)
+    document = await _require_document(request, document_id)
+
+    ids = sorted({item.requirement_id for item in body.items})
+    stored = await run_in_threadpool(svc.repository.get_requirement_texts_and_vectors, ids)
+    foreign = [i for i in ids if i not in stored or stored[i]['document_name'] != document['name']]
+    if foreign:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Requirements {foreign} are not part of document {document['id']}")
+
+    rows = [prepare_item(item.model_dump(), stored[item.requirement_id]['text'],
+                         stored[item.requirement_id]['vector'], document['id'], document['name'],
+                         body.author)
+            for item in body.items]
+    await run_in_threadpool(svc.feedback.record, rows)
+    return [_as_feedback_verdict(row) for row in rows if row['verdict'] != 'cleared']
+
+
+@router.get("/feedback/summary", response_model=schemas.FeedbackSummary)
+async def feedback_summary(request: Request):
+    """How much reviewers have taught the system, and the accept threshold now in use."""
+    from config import HISTORICAL_MATCH_THRESHOLD
+    memory = await run_in_threadpool(_services(request).feedback.load_memory)
+    return memory.summary(HISTORICAL_MATCH_THRESHOLD)
+
+
 @router.websocket("/documents/{document_id}/live")
 async def live_responses(websocket: WebSocket, document_id: int):
     """

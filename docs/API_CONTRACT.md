@@ -257,6 +257,34 @@ does not happen and nothing is announced; 16 racing saves produce one winner and
 exactly one extra history row. In the browser, an answer Ben overwrote was restored
 by Asha from the history, and Ben's page showed the restore without a reload.
 
+### Verdicts (what reviewers tell the system about a match)
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/documents/{id}/feedback` | The current verdicts on the document's matches: `[{requirement_id, matched_requirement, verdict, layer, author, created_at}]`. `verdict` is `correct` or `incorrect`; a withdrawn one is not listed. *built* |
+| `PUT` | `/api/documents/{id}/feedback` | Record verdicts. Body: `{items: [{requirement_id, verdict, layer, matched_requirement, match_source?, deviation_id?, comments?, similarity?}], author?}`, 1-500 items. `verdict` is `correct`, `incorrect` or `cleared` (withdraw). All or nothing: a requirement that is not part of the document is a `404` and nothing is saved. Returns the verdicts as now recorded. *built* |
+| `GET` | `/api/feedback/summary` | `{total, correct, incorrect, base_threshold, threshold_in_use, learned_threshold}`. `learned_threshold` is null until there is enough evidence (see below). *built* |
+
+Verdicts live in the job queue database (`urs_jobs.match_feedback`), append-only: changing your
+mind adds a row and the newest row for a (requirement, match) pair is its current verdict. They are
+keyed by the *wording* of the requirement and the match, not by row ids, so they apply wherever the
+same requirement and match turn up, in any document. A row also keeps the requirement's embedding
+(read from the requirements table, never computed by the API) so near-identical requirements can be
+recognised.
+
+Nothing changes until the document is matched again (`POST /api/documents/{id}/match`). The match
+job then:
+
+* uses a **confirmed** match as confirmed, whatever its score (`feedback: "confirmed"` on the row);
+* never offers an **incorrect** match again for that requirement - the next best is used, or the
+  requirement goes to No Match;
+* lets a requirement whose calibrated similarity to a judged one is at least
+  `FEEDBACK_INHERIT_SIMILARITY` (0.90) inherit its verdict (`feedback: "learned"`);
+* sets the historical accept threshold from the verdicts once there are `FEEDBACK_MIN_LABELS`
+  of them (see `FeedbackMemory.learned_threshold`).
+
+A match result carries a `learning` object saying what the verdicts changed in that run.
+
 ### Master database statistics
 
 | Method | Path | Purpose |

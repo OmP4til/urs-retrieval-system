@@ -45,6 +45,14 @@ DOC_PARSER = os.getenv("DOC_PARSER", "docling").strip().lower()
 # Weights: https://huggingface.co/baidu/Unlimited-OCR (~3.4 GB, BF16)
 # --------------------------------------------------------------------------- #
 UNLIMITED_OCR_MODEL = os.getenv("UNLIMITED_OCR_MODEL", "baidu/Unlimited-OCR")
+# The exact commit of the model repository to load. The model is run with trust_remote_code, so
+# its Python files are downloaded and executed: following "main" would let a change upstream run
+# new code here, or change the OCR output, without anyone choosing it. This is the commit every
+# test and measurement in this project was made on. To move to a newer one, change it here (or set
+# UNLIMITED_OCR_REVISION), run a PDF through, and commit the new value. Ignored when
+# UNLIMITED_OCR_MODEL is a local folder.
+UNLIMITED_OCR_REVISION = os.getenv(
+    "UNLIMITED_OCR_REVISION", "17613a82366d5139300f00cf8984aef90dbfe57f")
 UNLIMITED_OCR_DEVICE = os.getenv("UNLIMITED_OCR_DEVICE") or None  # "cuda" / "cpu"; auto-detect when None
 UNLIMITED_OCR_DPI = int(os.getenv("UNLIMITED_OCR_DPI", "300"))    # PDF rasterisation DPI
 UNLIMITED_OCR_IMAGE_MODE = os.getenv("UNLIMITED_OCR_IMAGE_MODE", "base")  # "base" or "gundam"
@@ -104,6 +112,28 @@ POSTGRES_SEARCH_THRESHOLD = float(os.getenv("POSTGRES_SEARCH_THRESHOLD", "0.30")
 # inspected on a 331-requirement URS: 40 requirements, overwhelmingly the same
 # requirement reworded. Questionable pairs start below 0.55.
 HISTORICAL_MATCH_THRESHOLD = float(os.getenv("HISTORICAL_MATCH_THRESHOLD", "0.60"))
+
+# --------------------------------------------------------------------------- #
+# Learning from reviewers' verdicts (utils/feedback.py)
+# --------------------------------------------------------------------------- #
+# A requirement this alike (calibrated similarity, 1.0 = identical) to one a reviewer judged gets
+# the same verdict. High on purpose, and still not enough alone: measured, "closed" vs "open" scores
+# 0.78, "locked" vs "unlocked" 0.88, and "...and not splash proof" 0.90 and "non-critical" 0.91 -
+# so a verdict is also only inherited when both requirements have the same numbers and the same
+# negation / opposite words (utils/feedback.py, same_facts).
+FEEDBACK_INHERIT_SIMILARITY = float(os.getenv("FEEDBACK_INHERIT_SIMILARITY", "0.90"))
+# Learn the historical accept threshold from verdicts: the lowest score at which reviewers found
+# at least this share of matches correct...
+FEEDBACK_TARGET_PRECISION = float(os.getenv("FEEDBACK_TARGET_PRECISION", "0.95"))
+# ...but only with at least this many verdicts in all (and five of each kind), and this many
+# matches behind the chosen score...
+FEEDBACK_MIN_LABELS = int(os.getenv("FEEDBACK_MIN_LABELS", "30"))
+FEEDBACK_MIN_SUPPORT = int(os.getenv("FEEDBACK_MIN_SUPPORT", "10"))
+# ...and never moving the threshold more than this far from HISTORICAL_MATCH_THRESHOLD.
+FEEDBACK_MAX_DROP = float(os.getenv("FEEDBACK_MAX_DROP", "0.10"))
+FEEDBACK_MAX_RISE = float(os.getenv("FEEDBACK_MAX_RISE", "0.25"))
+# Set to 0 to keep the threshold fixed and learn only from the individual verdicts.
+FEEDBACK_LEARN_THRESHOLD = os.getenv("FEEDBACK_LEARN_THRESHOLD", "1") not in ("0", "false", "False", "")
 
 # Embedding cache entries held in memory (~4 KB each).
 EMBEDDING_CACHE_SIZE = int(os.getenv("EMBEDDING_CACHE_SIZE", "20000"))

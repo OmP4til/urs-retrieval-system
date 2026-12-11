@@ -1,0 +1,46 @@
+.group {
+  display: flex;
+  gap: var(--space-1);
+  flex-wrap: nowrap;
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0.2rem var(--space-2);
+  border: 1px solid var(--grey-3);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+  color: var(--ink);
+  font-size: 0.82rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.choice:hover:not(:disabled) {
+  background: var(--wash);
+}
+
+.choice:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.choice:disabled {
+  color: var(--grey-2);
+  cursor: not-allowed;
+}
+
+/* A verdict is shown by its fill, its tick or cross, and its "pressed" state: never colour alone. */
+.correct[aria-pressed='true'] {
+  border-color: var(--green);
+  background: var(--green-soft);
+  font-weight: 700;
+}
+
+.wrong[aria-pressed='true'] {
+  border-color: var(--red);
+  background: var(--red-soft);
+  font-weight: 700;
+}

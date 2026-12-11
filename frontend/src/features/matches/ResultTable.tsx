@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useCallback, useId, useMemo, useState } from 'react'
 
 import type { MatchRow } from '@/api'
 import { Button, EmptyState } from '@/components/ui'
@@ -8,18 +8,60 @@ import { pluralize } from '@/lib/format'
 import { ResultRow } from './ResultRow'
 import styles from './ResultTable.module.css'
 import type { TableSpec } from './tableSpecs'
+import { isJudgeable, type Feedback } from './useFeedback'
 import type { Responses } from './useResponses'
 
 interface ResultTableProps {
   spec: TableSpec
   rows: readonly MatchRow[]
   responses: Responses
+  feedback: Feedback
   onDownload: () => void
 }
 
-/** One of the three result tables: header with count, the rows, and a CSV download. */
-export function ResultTable({ spec, rows, responses, onDownload }: ResultTableProps) {
+/**
+ * One of the three result tables: header with count, the rows, and a CSV download.
+ * The two tables that hold matches also let a reviewer mark a match correct or wrong, one at a
+ * time or several at once by ticking rows.
+ */
+export function ResultTable({ spec, rows, responses, feedback, onDownload }: ResultTableProps) {
   const headingId = useId()
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set())
+
+  const judgeableIds = useMemo(
+    () => rows.filter(isJudgeable).map((row) => row.requirement_id),
+    [rows],
+  )
+  // Only ids still in this table count: rows leave it when the document is matched again.
+  const chosen = useMemo(
+    () => new Set(judgeableIds.filter((id) => selected.has(id))),
+    [judgeableIds, selected],
+  )
+  const allChosen = judgeableIds.length > 0 && chosen.size === judgeableIds.length
+
+  const select = useCallback((requirementId: number, on: boolean) => {
+    setSelected((current) => {
+      const next = new Set(current)
+      if (on) next.add(requirementId)
+      else next.delete(requirementId)
+      return next
+    })
+  }, [])
+
+  const { mark } = feedback
+  const markRows = useCallback(
+    (target: readonly MatchRow[], verdict: Parameters<Feedback['mark']>[1]) => {
+      void mark(target, verdict)
+    },
+    [mark],
+  )
+  const markChosen = (verdict: Parameters<Feedback['mark']>[1]) => {
+    markRows(
+      rows.filter((row) => row.requirement_id !== null && chosen.has(row.requirement_id)),
+      verdict,
+    )
+    setSelected(new Set())
+  }
 
   return (
     <section className={cx(styles.section, styles[spec.accent])} aria-labelledby={headingId}>
@@ -40,6 +82,21 @@ export function ResultTable({ spec, rows, responses, onDownload }: ResultTablePr
         <EmptyState title={spec.emptyMessage} />
       ) : (
         <>
+          {spec.judge && chosen.size > 0 ? (
+            <div
+              className={styles.bulk}
+              role="group"
+              aria-label={`Actions for the selected ${spec.title} rows`}
+            >
+              <span>{chosen.size} selected</span>
+              <Button onClick={() => markChosen('correct')}>Mark selected correct</Button>
+              <Button onClick={() => markChosen('incorrect')}>Mark selected wrong</Button>
+              <Button variant="ghost" onClick={() => setSelected(new Set())}>
+                Clear selection
+              </Button>
+            </div>
+          ) : null}
+
           {/* A scrollable region must be focusable, or keyboard users cannot scroll it. */}
           <div
             className={styles.scroll}
@@ -50,6 +107,19 @@ export function ResultTable({ spec, rows, responses, onDownload }: ResultTablePr
             <table className={styles.table}>
               <thead>
                 <tr>
+                  {spec.judge ? (
+                    <th scope="col" className={cx(styles.header, styles.narrow)}>
+                      <input
+                        type="checkbox"
+                        checked={allChosen}
+                        disabled={!feedback.canJudge || judgeableIds.length === 0}
+                        aria-label={`Select every row in ${spec.title}`}
+                        onChange={(event) =>
+                          setSelected(event.target.checked ? new Set(judgeableIds) : new Set())
+                        }
+                      />
+                    </th>
+                  ) : null}
                   {spec.columns.map((column) => (
                     <th
                       key={column.id}
@@ -59,6 +129,11 @@ export function ResultTable({ spec, rows, responses, onDownload }: ResultTablePr
                       {column.header}
                     </th>
                   ))}
+                  {spec.judge ? (
+                    <th scope="col" className={styles.header}>
+                      Is this match right?
+                    </th>
+                  ) : null}
                 </tr>
               </thead>
               <tbody>
@@ -70,6 +145,11 @@ export function ResultTable({ spec, rows, responses, onDownload }: ResultTablePr
                     saved={responses.get(row.requirement_id)}
                     canSave={responses.canSave}
                     onSave={responses.save}
+                    verdict={feedback.get(row)}
+                    canJudge={feedback.canJudge}
+                    selected={row.requirement_id !== null && chosen.has(row.requirement_id)}
+                    onSelect={select}
+                    onMark={markRows}
                   />
                 ))}
               </tbody>

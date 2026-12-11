@@ -483,6 +483,105 @@ def test_importing_the_api_loads_no_model_library():
 
 
 # --------------------------------------------------------------------------- #
+# Verdicts on matches
+# --------------------------------------------------------------------------- #
+def verdict_item(requirement_id=9, verdict="incorrect", matched="old wording", layer="historical", **extra):
+    return {"requirement_id": requirement_id, "verdict": verdict, "layer": layer,
+            "matched_requirement": matched, "similarity": 0.9, "match_source": "Old.docx", **extra}
+
+
+def put_feedback(client, items, author="Asha", document_id=7):
+    return client.put(f"/api/documents/{document_id}/feedback", json={"items": items, "author": author})
+
+
+def test_a_verdict_is_saved_and_listed_for_its_document():
+    with client_for() as (client, _):
+        saved = put_feedback(client, [verdict_item(9), verdict_item(7, "correct", "master wording", "master")])
+        listed = client.get("/api/documents/7/feedback").json()
+    assert saved.status_code == 200 and len(saved.json()) == 2
+    assert {(v['requirement_id'], v['verdict'], v['layer'], v['author']) for v in listed} == {
+        (9, 'incorrect', 'historical', 'Asha'), (7, 'correct', 'master', 'Asha')}
+
+
+def test_changing_your_mind_replaces_the_current_verdict_and_withdrawing_removes_it():
+    with client_for() as (client, services):
+        put_feedback(client, [verdict_item(9, "incorrect")])
+        put_feedback(client, [verdict_item(9, "correct")], author="Ben")
+        assert [(v['verdict'], v['author']) for v in client.get("/api/documents/7/feedback").json()] == [("correct", "Ben")]
+        put_feedback(client, [verdict_item(9, "cleared")])
+        assert client.get("/api/documents/7/feedback").json() == []
+        assert len(services.feedback._rows) == 3                  # the record keeps every word
+
+
+def test_a_requirement_from_another_document_is_refused_and_nothing_is_saved():
+    with client_for() as (client, services):
+        response = put_feedback(client, [verdict_item(9), verdict_item(20)])      # 20 belongs to Other.docx
+        assert response.status_code == 404 and "20" in response.json()['detail']
+        assert services.feedback._rows == []
+
+
+def test_unknown_documents_and_bad_verdicts_are_refused():
+    with client_for() as (client, _):
+        assert put_feedback(client, [verdict_item()], document_id=999).status_code == 404
+        assert client.get("/api/documents/999/feedback").status_code == 404
+        assert put_feedback(client, [verdict_item(verdict="maybe")]).status_code == 422
+        assert put_feedback(client, [verdict_item(layer="elsewhere")]).status_code == 422
+        assert put_feedback(client, [verdict_item(matched="")]).status_code == 422
+        assert put_feedback(client, []).status_code == 422
+        assert put_feedback(client, [verdict_item(similarity=1.5)]).status_code == 422
+
+
+def test_the_author_is_tidied_like_a_responses_author():
+    with client_for() as (client, services):
+        put_feedback(client, [verdict_item()], author="  Asha\t  K  ")
+        assert services.feedback._rows[0]['author'] == "Asha K"
+
+
+def test_the_stored_row_keeps_what_was_judged_and_the_requirement_s_vector():
+    with client_for() as (client, services):
+        put_feedback(client, [verdict_item(9, "correct", "Old wording.", comments="the old answer")])
+        row = services.feedback._rows[0]
+    assert (row['requirement_text'], row['requirement_key'], row['matched_key']) == ('C', 'c', 'oldwording')
+    assert row['requirement_vector'] == [1.0, 9.0, 0.0] and row['matched_comments'] == 'the old answer'
+    assert (row['document_id'], row['document_name']) == (7, 'Doc.docx')
+
+
+def test_the_summary_counts_verdicts_and_reports_the_threshold_in_use():
+    with client_for() as (client, _):
+        put_feedback(client, [verdict_item(9, "incorrect"), verdict_item(8, "correct", "other")])
+        summary = client.get("/api/feedback/summary").json()
+    assert (summary['total'], summary['correct'], summary['incorrect']) == (2, 1, 1)
+    assert summary['learned_threshold'] is None and summary['threshold_in_use'] == summary['base_threshold']
+
+
+def test_a_wrong_verdict_changes_the_next_match_end_to_end():
+    with client_for() as (client, _):
+        before = client.post("/api/documents/7/match").json()['job_id']
+        run_match_worker()
+        assert [r['requirement'] for r in client.get(f"/api/jobs/{before}/result").json()['historical']] == ['C']
+
+        put_feedback(client, [verdict_item(9, "incorrect", "old wording")])
+        after = client.post("/api/documents/7/match").json()['job_id']
+        run_match_worker()
+        result = client.get(f"/api/jobs/{after}/result").json()
+
+    assert result['counts'] == {'total': 3, 'deviation': 1, 'historical': 0, 'no_match': 2}
+    assert 'C' in [r['requirement'] for r in result['no_match']]
+    assert result['learning']['verdicts'] == 1 and result['learning']['candidates_excluded'] == 1
+
+
+def test_a_confirmed_verdict_is_applied_end_to_end_and_marks_the_row():
+    with client_for() as (client, _):
+        put_feedback(client, [verdict_item(8, "correct", "a match the library never returns", comments="we comply")])
+        job_id = client.post("/api/documents/7/match").json()['job_id']
+        run_match_worker()
+        result = client.get(f"/api/jobs/{job_id}/result").json()
+    row = next(r for r in result['historical'] if r['requirement'] == 'B')
+    assert (row['matched_requirement'], row['feedback'], row['comments']) == (
+        'a match the library never returns', 'confirmed', 'we comply')
+
+
+# --------------------------------------------------------------------------- #
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items())
              if n.startswith("test_") and callable(f)]

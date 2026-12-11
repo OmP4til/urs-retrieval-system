@@ -110,6 +110,55 @@ size, and opens any document's requirements and comments.
 The master database is `data/master_database.xlsm` (sheet `Master_DB`); point
 `MASTER_DB_PATH` at a different workbook if needed.
 
+### Teaching it: Correct and Wrong
+
+Each match in the Deviation List and Historical Matches tables has **Correct** and **Wrong** buttons
+(press the same one again to take it back). Tick several rows to mark them together. Verdicts are
+saved at once and used the next time the document is matched; **Match again now** appears after you
+mark something.
+
+What it does with them:
+
+- **Wrong:** that match is never offered again for that requirement. The next best match is used, or
+  the requirement goes to No Match.
+- **Correct:** that match is used for that requirement as you confirmed it, whatever its score, and
+  is labelled "Confirmed by a reviewer".
+- **Near-identical requirements follow.** A requirement that is almost word for word one you judged
+  (similarity 0.90 or more) gets the same verdict, in any document, and is labelled "Learned from a
+  similar requirement". It must also have the same numbers and the same words like *not*, *non*,
+  *open/closed*, *manual/automatic*, because the model scores "…and not splash proof" 0.90 against
+  "…and splash proof". A different section number does not matter.
+- **The accept line moves.** After 30 verdicts on historical matches (at least 5 of each kind), the
+  similarity above which a historical match is accepted is set to the lowest value at which your
+  verdicts were right 95% of the time, never more than 0.10 below or 0.25 above the configured
+  0.60. The match results say when this has happened.
+
+What it does not do: retrain the embedding model, or lower the accept line. You can only judge matches
+the system showed you, which are the ones that already passed the line, so the evidence can raise it
+but not lower it. There is no login, so a verdict carries only the name typed in the "Your name" box.
+After updating, run `python scripts/migrate_jobs_schema.py` once to create the verdict table.
+
+### Speed and scale
+
+Nearly all the time is the embedding model (about 15 texts a second on an 8-core CPU, no GPU), so
+the code embeds as little as it can:
+
+- **Matching embeds nothing.** A document is stored, with its vectors, before it is matched. The
+  match job reads those vectors back and searches the library with them, over one database
+  connection. It used to embed every requirement two or three more times.
+- **Storing embeds in batches** (3x faster than one text at a time), and a text already stored in
+  any document reuses its stored vector. Uploading a revised copy of a document embeds only what changed.
+
+Measured on a real 333-requirement document with 300,000 requirements (1,000 documents) already in the
+library: matching took 5 s, where it took 140 s before, with the same answer for every requirement. A
+new document takes about 40 s end to end, of which 24 s is embedding its own text for the first time.
+Searching the library stays quick as it grows: 9 ms a requirement at 300,000 rows. The vector index returned the exact best match for 99.7% of requirements and made the
+same found/accepted decision for all of them, compared with exact brute-force search.
+
+Embedding cost is paid once per text, when it is stored. Loading a large existing library from scratch
+costs about a minute per 900 new requirements. `HNSW_EF_SEARCH` should stay at its default: raising it
+to 400 or more makes PostgreSQL scan the whole table instead of using the index (1.2 s a query).
+
 ## API and background workers
 
 The web app (React, see *Web app* below) talks to a FastAPI service. Anything slow runs
@@ -228,6 +277,12 @@ Everything is read from `.env` and defaults to the values in
 | `MASTER_DB_THRESHOLD` | `0.58` | Master database match cut-off |
 | `HISTORICAL_MATCH_THRESHOLD` | `0.60` | Historical match cut-off |
 | `UNLIMITED_OCR_DEVICE` | auto | Force `cpu` or `cuda` |
+| `FEEDBACK_INHERIT_SIMILARITY` | `0.90` | How alike two requirements must be (calibrated similarity) for one to inherit a reviewer's verdict on the other |
+| `FEEDBACK_LEARN_THRESHOLD` | `1` | Set to `0` to stop verdicts moving the historical accept threshold; individual verdicts still apply |
+| `FEEDBACK_TARGET_PRECISION` / `FEEDBACK_MIN_LABELS` / `FEEDBACK_MIN_SUPPORT` | `0.95` / `30` / `10` | Learning the threshold: the share of matches reviewers must have found right, the verdicts needed before it moves, and the matches that must stand behind the chosen score |
+| `FEEDBACK_MAX_DROP` / `FEEDBACK_MAX_RISE` | `0.10` / `0.25` | The furthest the learned threshold may move below / above `HISTORICAL_MATCH_THRESHOLD` |
+| `HNSW_EF_SEARCH` | `200` | How widely the vector index searches. Keep it below about 300: at 400 and above PostgreSQL stops using the index and each search takes over a second |
+| `UNLIMITED_OCR_REVISION` | a fixed commit | The commit of `baidu/Unlimited-OCR` to load. The model's own code is downloaded and run, so this decides which code runs; it is pinned so an upstream change cannot alter it. Use a full 40-character hash. Ignored when `UNLIMITED_OCR_MODEL` is a local folder |
 | `UNLIMITED_OCR_MIN_FREE_GB` | `7` | Free RAM the OCR worker requires before loading the model on CPU (`0` turns the check off) |
 
 The full list, with the reasoning behind each threshold, is in

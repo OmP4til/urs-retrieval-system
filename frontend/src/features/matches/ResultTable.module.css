@@ -117,3 +117,44 @@
     flex-wrap: wrap;
   }
 }
+
+.narrow {
+  width: 1%;
+  min-width: 0;
+  text-align: center;
+}
+
+/* A match a reviewer called wrong stays visible, struck through, until the document is matched
+   again; the verdict buttons beside it say why. */
+.rejected td:not(:last-child) {
+  color: var(--grey-1);
+  text-decoration: line-through;
+  text-decoration-color: var(--red);
+}
+
+.badge {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--green);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.bulk {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--grey-4);
+  border-radius: var(--radius-sm);
+  background: var(--wash);
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .bulk {
+    flex-wrap: wrap;
+  }
+}

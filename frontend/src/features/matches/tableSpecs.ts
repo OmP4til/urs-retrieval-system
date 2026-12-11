@@ -34,6 +34,8 @@ export interface TableSpec {
   emptyMessage: string
   /** Start of the CSV file name; the document's name is appended. */
   fileStem: string
+  /** Whether rows carry a match a reviewer can mark correct or wrong. */
+  judge: boolean
   columns: readonly Column[]
 }
 
@@ -85,6 +87,7 @@ export const TABLES: Record<TableId, TableSpec> = {
     accent: 'red',
     emptyMessage: 'No requirement matched the Master Database.',
     fileStem: 'deviation_list',
+    judge: true,
     columns: [
       requirement,
       matched,
@@ -110,6 +113,7 @@ export const TABLES: Record<TableId, TableSpec> = {
     accent: 'green',
     emptyMessage: 'No requirement matched a previously processed document.',
     fileStem: 'historical_matches',
+    judge: true,
     columns: [
       requirement,
       matched,
@@ -141,6 +145,7 @@ export const TABLES: Record<TableId, TableSpec> = {
     accent: 'blue',
     emptyMessage: 'Every requirement has a match.',
     fileStem: 'no_match_list',
+    judge: false,
     // Deliberately no match columns: a rejected candidate would invite being read as a match.
     columns: [
       requirement,

@@ -9,6 +9,7 @@ import logging
 from typing import List, Dict, Any, Optional, Tuple
 from pathlib import Path
 
+from utils.feedback import requirement_key
 from utils.master_workbook import load_master_dataframe, statistics_of
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,7 @@ class MasterDatabase:
     
     def _load_database(self):
         """Load the Excel database into memory."""
+        self._exact_index = None      # rebuilt on first use, from whatever is loaded now
         try:
             if not Path(self.excel_path).exists():
                 logger.warning(f"Master database file not found: {self.excel_path}")
@@ -143,16 +145,32 @@ class MasterDatabase:
         except OSError:
             return None
     
-    def search_requirement(self, requirement_text: str, threshold: float = None) -> Optional[Dict[str, Any]]:
+    def _exact_row(self, requirement_text: str):
+        """The first master row whose requirement equals this text, ignoring case, or None."""
+        if self._exact_index is None:
+            index = {}
+            for position, text in enumerate(self.df['requirement'].tolist()):
+                index.setdefault(str(text).lower(), position)
+            self._exact_index = index
+        position = self._exact_index.get(requirement_text.lower())
+        return None if position is None else self.df.iloc[position]
+
+    def search_requirement(self, requirement_text: str, threshold: float = None,
+                           embedding=None, exclude_keys=None) -> Optional[Dict[str, Any]]:
         """
         Search for a similar requirement in the master database using semantic matching.
-        
+
         Args:
             requirement_text: The requirement to search for
             threshold: Minimum raw cosine similarity to consider a match.
                 Defaults to config.MASTER_DB_THRESHOLD. Note e5-large-v2 has a
                 high floor - unrelated requirements score around 0.80 - so a
                 threshold below about 0.85 matches essentially everything.
+            embedding: the requirement's vector, if the caller already has it (a stored
+                document's vectors are in the database). Saves the model call; the answer
+                is the same.
+            exclude_keys: ``requirement_key`` of master rows that must not be returned - the ones
+                a reviewer marked as wrong for this requirement.
 
         Returns:
             Dict with match info if found, None otherwise
@@ -170,9 +188,10 @@ class MasterDatabase:
         requirement_text = requirement_text.strip()
         
         # First try exact match (case-insensitive)
-        exact_match = self.df[self.df['requirement'].str.lower() == requirement_text.lower()]
-        if not exact_match.empty:
-            row = exact_match.iloc[0]
+        row = self._exact_row(requirement_text)
+        if row is not None and exclude_keys and requirement_key(row['requirement']) in exclude_keys:
+            row = None
+        if row is not None:
             return {
                 'deviation_id': row.get('deviation_id', 'N/A'),
                 'requirement': row['requirement'],
@@ -196,26 +215,35 @@ class MasterDatabase:
                 # Reuse the matcher's embedding cache rather than re-encoding:
                 # a fresh e5-large encode costs ~180 ms on CPU and would swamp
                 # the 0.08 ms matmul this optimisation exists for.
-                query = self.semantic_matcher._get_embedding(requirement_text)
+                if embedding is not None:
+                    query = np.asarray(embedding, dtype=np.float32)
+                else:
+                    query = self.semantic_matcher._get_embedding(requirement_text)
                 if query.size == 0:
                     return None
                 norm = np.linalg.norm(query)
-                if norm:
-                    query = query / norm
-                sims = matrix @ query
+                unit_query = query / norm if norm else query
+                sims = matrix @ unit_query
                 top_n = min(self._SHORTLIST, len(sims))
                 candidates = np.argpartition(-sims, top_n - 1)[:top_n]
 
                 for i in candidates:
                     row = self.df.iloc[int(i)]
-                    similarity = self.semantic_matcher.calculate_semantic_similarity(
-                        requirement_text, row['requirement'])
+                    if exclude_keys and requirement_key(row['requirement']) in exclude_keys:
+                        continue
+                    # Both vectors are already in hand - the query's, and the master row's in
+                    # the matrix - so no model call: re-encoding each candidate cost ~180 ms
+                    # on a cache miss, ten times per requirement.
+                    similarity = self.semantic_matcher.similarity_from_vectors(
+                        requirement_text, row['requirement'], unit_query, matrix[int(i)])
                     if similarity > best_score:
                         best_score = similarity
                         best_match = row
             else:
                 for idx, row in self.df.iterrows():
                     master_req = row['requirement']
+                    if exclude_keys and requirement_key(master_req) in exclude_keys:
+                        continue
                     similarity = self.semantic_matcher.calculate_semantic_similarity(
                         requirement_text, master_req
                     )
@@ -224,7 +252,7 @@ class MasterDatabase:
                         best_score = similarity
                         best_match = row
             
-            if best_score >= threshold:
+            if best_match is not None and best_score >= threshold:
                 return {
                     'deviation_id': best_match.get('deviation_id', 'N/A'),
                     'requirement': best_match['requirement'],

@@ -33,6 +33,8 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(
 logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL_NAME = "baidu/Unlimited-OCR"
+# Commit of DEFAULT_MODEL_NAME that the processor was built and tested against (see config.py).
+DEFAULT_MODEL_REVISION = "17613a82366d5139300f00cf8984aef90dbfe57f"
 
 # Prompts from the upstream README.
 SINGLE_IMAGE_PROMPT = "<image>document parsing."
@@ -327,10 +329,14 @@ class UnlimitedOCRProcessor:
                  max_length: int = 32768,
                  cache_dir: Optional[str] = None,
                  lazy: bool = True,
-                 min_free_gib: float = 0.0):
+                 min_free_gib: float = 0.0,
+                 revision: Optional[str] = DEFAULT_MODEL_REVISION):
         """
         Args:
             model_name: HuggingFace model id or a local path to the weights.
+            revision: commit of the model repository to load (None or '' = the repository's
+                default branch). The model's own Python code is downloaded and run, so this
+                decides which code runs. Not used when model_name is a local folder.
             device: 'cuda' / 'cpu'. Auto-detected when None.
             dtype: torch dtype. Auto-detected when None.
             dpi: rasterisation DPI for PDF pages.
@@ -348,6 +354,7 @@ class UnlimitedOCRProcessor:
         self.max_length = max_length
         self.cache_dir = cache_dir
         self.min_free_gib = min_free_gib
+        self.revision = revision or None
 
         self._device = device
         self._dtype = dtype
@@ -379,6 +386,13 @@ class UnlimitedOCRProcessor:
         kwargs = {"trust_remote_code": True}
         if self.cache_dir:
             kwargs["cache_dir"] = self.cache_dir
+        if self.revision and not os.path.isdir(self.model_name):
+            kwargs["revision"] = self.revision
+            if not re.fullmatch(r"[0-9a-f]{40}", self.revision):
+                logger.warning(
+                    "OCR model revision '%s' is a branch or tag, not a commit: the code that "
+                    "runs can change when the repository does. Use the full 40-character "
+                    "commit hash to pin it.", self.revision)
 
         self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, **kwargs)
         self.model = AutoModel.from_pretrained(
@@ -1076,7 +1090,7 @@ def build_processor_from_env() -> UnlimitedOCRProcessor:
         from config import (UNLIMITED_OCR_MODEL, UNLIMITED_OCR_DPI,
                             UNLIMITED_OCR_IMAGE_MODE, UNLIMITED_OCR_MAX_LENGTH,
                             UNLIMITED_OCR_DEVICE, UNLIMITED_OCR_CACHE_DIR,
-                            UNLIMITED_OCR_MIN_FREE_GB)
+                            UNLIMITED_OCR_MIN_FREE_GB, UNLIMITED_OCR_REVISION)
     except ImportError:
         UNLIMITED_OCR_MODEL = os.getenv('UNLIMITED_OCR_MODEL', DEFAULT_MODEL_NAME)
         UNLIMITED_OCR_DPI = int(os.getenv('UNLIMITED_OCR_DPI', '300'))
@@ -1085,6 +1099,7 @@ def build_processor_from_env() -> UnlimitedOCRProcessor:
         UNLIMITED_OCR_DEVICE = os.getenv('UNLIMITED_OCR_DEVICE') or None
         UNLIMITED_OCR_CACHE_DIR = os.getenv('UNLIMITED_OCR_CACHE_DIR') or None
         UNLIMITED_OCR_MIN_FREE_GB = float(os.getenv('UNLIMITED_OCR_MIN_FREE_GB', '7'))
+        UNLIMITED_OCR_REVISION = os.getenv('UNLIMITED_OCR_REVISION', DEFAULT_MODEL_REVISION)
 
     return UnlimitedOCRProcessor(
         model_name=UNLIMITED_OCR_MODEL,
@@ -1094,4 +1109,5 @@ def build_processor_from_env() -> UnlimitedOCRProcessor:
         max_length=UNLIMITED_OCR_MAX_LENGTH,
         cache_dir=UNLIMITED_OCR_CACHE_DIR,
         min_free_gib=UNLIMITED_OCR_MIN_FREE_GB,
+        revision=UNLIMITED_OCR_REVISION,
     )

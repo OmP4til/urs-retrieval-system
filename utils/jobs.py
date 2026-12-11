@@ -87,8 +87,10 @@ class Services:
     """
 
     def __init__(self, repository=None, store=None, master_db=None, vectorstore=None,
-                 processor=None, uploads_dir=None, responses=None, master_statistics=None):
+                 processor=None, uploads_dir=None, responses=None, master_statistics=None,
+                 feedback=None):
         self._repository = repository
+        self._feedback = feedback
         self._store = store
         self._responses = responses
         self._master_statistics = master_statistics
@@ -129,6 +131,14 @@ class Services:
             from utils.responses import ResponseStore
             self._responses = ResponseStore()
         return self._responses
+
+    @property
+    def feedback(self):
+        """Reviewers' verdicts on matches (see utils/feedback.py)."""
+        if self._feedback is None:
+            from utils.feedback import FeedbackStore
+            self._feedback = FeedbackStore()
+        return self._feedback
 
     @property
     def uploads_dir(self):
@@ -250,9 +260,23 @@ def match_document(context, document_id: int) -> None:
         def on_progress(stage: str, done: int, total: int) -> None:
             svc.store.report_progress(job_id, stage, done, total)
 
+        # The document is already stored, so each requirement already has its vector. Reading
+        # them back means matching embeds nothing: the model calls were most of the time.
+        vectorstore = svc.vectorstore
+        embeddings = (vectorstore.get_embeddings([r['id'] for r in requirements])
+                      if hasattr(vectorstore, 'get_embeddings') else None)
+
+        # What reviewers have said about earlier matches. If it cannot be read the match still
+        # runs, just without that help: a down feedback table must not stop anyone's work.
+        try:
+            memory = svc.feedback.load_memory()
+        except Exception as exc:
+            logger.warning("Reviewer verdicts could not be loaded; matching without them: %s", exc)
+            memory = None
+
         report = match_requirements(requirements, document['name'],
-                                    master_db=svc.master_db, vectorstore=svc.vectorstore,
-                                    progress=on_progress)
+                                    master_db=svc.master_db, vectorstore=vectorstore,
+                                    progress=on_progress, embeddings=embeddings, feedback=memory)
         svc.store.save_result(job_id, {
             'document': {'id': document['id'], 'name': document['name']},
             **report.to_dict(),

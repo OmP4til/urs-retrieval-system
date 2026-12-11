@@ -374,13 +374,22 @@ class IntelligentTextMatcher:
         
         if emb1.size == 0 or emb2.size == 0:
             return self._keyword_similarity(text1, text2)
-        
+
+        return self.similarity_from_vectors(text1, text2, emb1, emb2)
+
+    def similarity_from_vectors(self, text1: str, text2: str, emb1: np.ndarray, emb2: np.ndarray) -> float:
+        """
+        The same score as ``calculate_semantic_similarity``, from embeddings the caller already has.
+
+        Callers that hold both vectors (the master database keeps one for every row; a stored
+        document has its own) pass them here instead of paying for another model call per text.
+        """
         try:
             from sklearn.metrics.pairwise import cosine_similarity
             # Calculate cosine similarity (raw semantic score)
             raw_similarity = cosine_similarity([emb1], [emb2])[0][0]
             raw_similarity = max(0.0, min(1.0, raw_similarity))
-            
+
             # Apply semantic validation to adjust score based on meaning
             validated_similarity = self._validate_semantic_match(text1, text2, raw_similarity)
 

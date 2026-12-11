@@ -5,8 +5,8 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as Api from '@/api'
-import type { LiveHandlers, ReviewerResponse } from '@/api'
-import { makeMatchResult } from '@/test/fixtures'
+import type { FeedbackVerdict, LiveHandlers, ReviewerResponse } from '@/api'
+import { makeMatchResult, makeRow } from '@/test/fixtures'
 
 import { MatchResults } from './MatchResults'
 
@@ -14,6 +14,9 @@ const api = vi.hoisted(() => ({
   listResponses: vi.fn(),
   saveResponse: vi.fn(),
   openLiveUpdates: vi.fn(),
+  listFeedback: vi.fn(),
+  saveFeedback: vi.fn(),
+  matchDocument: vi.fn(),
 }))
 const downloadCsv = vi.hoisted(() => vi.fn())
 
@@ -22,6 +25,9 @@ vi.mock('@/api', async (importOriginal) => ({
   listResponses: api.listResponses,
   saveResponse: api.saveResponse,
   openLiveUpdates: api.openLiveUpdates,
+  listFeedback: api.listFeedback,
+  saveFeedback: api.saveFeedback,
+  matchDocument: api.matchDocument,
 }))
 vi.mock('@/lib/download', () => ({ downloadCsv }))
 
@@ -41,17 +47,20 @@ beforeEach(() => {
   downloadCsv.mockClear()
   api.listResponses.mockReset().mockResolvedValue([])
   api.saveResponse.mockReset()
+  api.listFeedback.mockReset().mockResolvedValue([])
+  api.saveFeedback.mockReset().mockResolvedValue([])
+  api.matchDocument.mockReset()
   api.openLiveUpdates.mockReset().mockImplementation((_id: number, handlers: LiveHandlers) => {
     live = handlers
     return vi.fn()
   })
 })
 
-function renderResults(result = makeMatchResult()) {
+function renderResults(result = makeMatchResult(), onMatchAgain?: (jobId: number) => void) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <MatchResults result={result} />
+      <MatchResults result={result} onMatchAgain={onMatchAgain} />
     </QueryClientProvider>,
   )
   return { result, ...view }
@@ -86,7 +95,8 @@ describe('the results', () => {
   it('orders each table strongest match first', () => {
     renderResults()
     const body = within(tableFor('Historical Matches')).getAllByRole('row').slice(1)
-    const first = body.map((row) => within(row).getAllByRole('cell')[0]?.textContent)
+    // The first cell is the row's tick box; the requirement follows it.
+    const first = body.map((row) => within(row).getAllByRole('cell')[1]?.textContent)
     expect(first).toEqual([
       'Strong historical one.',
       'Middle historical one.',
@@ -254,6 +264,278 @@ describe('responses', () => {
     expect(api.listResponses).not.toHaveBeenCalled()
     expect(api.openLiveUpdates).not.toHaveBeenCalled()
     expect(boxesIn('No Match')[0]).toHaveAttribute('readonly')
+  })
+})
+
+// --------------------------------------------------------------------------- //
+// Marking matches correct or wrong
+// --------------------------------------------------------------------------- //
+const verdictFor = (
+  requirementId: number,
+  matched: string,
+  verdict: 'correct' | 'incorrect',
+): FeedbackVerdict => ({
+  requirement_id: requirementId,
+  matched_requirement: matched,
+  verdict,
+  layer: 'historical',
+  author: 'Asha',
+  created_at: null,
+})
+
+async function judging() {
+  renderResults()
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: 'Mark wrong: Strong historical one.' }),
+    ).toBeEnabled(),
+  )
+}
+
+describe('verdicts', () => {
+  it('loads the verdicts already given for the document', async () => {
+    await judging()
+    expect(api.listFeedback).toHaveBeenCalledWith(6032)
+  })
+
+  it('keeps the buttons switched off until the verdicts have loaded', () => {
+    renderResults()
+    expect(
+      screen.getByRole('button', { name: 'Mark wrong: Strong historical one.' }),
+    ).toBeDisabled()
+  })
+
+  it('shows a verdict someone already gave', async () => {
+    api.listFeedback.mockResolvedValue([verdictFor(103, 'old strong', 'incorrect')])
+    renderResults()
+    const wrong = await screen.findByRole('button', { name: 'Mark wrong: Strong historical one.' })
+    await waitFor(() => expect(wrong).toHaveAttribute('aria-pressed', 'true'))
+    expect(
+      screen.getByRole('button', { name: 'Mark correct: Strong historical one.' }),
+    ).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('saves a wrong verdict with what was judged, and shows it at once', async () => {
+    const user = userEvent.setup()
+    await judging()
+    await user.click(screen.getByRole('button', { name: 'Mark wrong: Strong historical one.' }))
+
+    expect(
+      screen.getByRole('button', { name: 'Mark wrong: Strong historical one.' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(api.saveFeedback).toHaveBeenCalledTimes(1))
+    expect(api.saveFeedback).toHaveBeenCalledWith({
+      documentId: 6032,
+      author: '',
+      items: [
+        {
+          requirement_id: 103,
+          verdict: 'incorrect',
+          layer: 'historical',
+          matched_requirement: 'old strong',
+          match_source: 'Old.docx',
+          comments: '[Asha] We comply',
+          similarity: 0.98,
+        },
+      ],
+    })
+  })
+
+  it('sends the master answer and its deviation id for a deviation-list match', async () => {
+    const user = userEvent.setup()
+    await judging()
+    await user.click(
+      screen.getByRole('button', { name: 'Mark correct: Loading device shall lift the bin.' }),
+    )
+    await waitFor(() => expect(api.saveFeedback).toHaveBeenCalled())
+    const [call] = api.saveFeedback.mock.calls[0] as [{ items: Record<string, unknown>[] }]
+    expect(call.items[0]).toMatchObject({
+      requirement_id: 101,
+      verdict: 'correct',
+      layer: 'master',
+      matched_requirement: 'Lifting device provided.',
+      comments: 'Agreed: supplied as standard.',
+    })
+  })
+
+  it('withdraws a verdict when the pressed button is pressed again', async () => {
+    const user = userEvent.setup()
+    await judging()
+    const wrong = screen.getByRole('button', { name: 'Mark wrong: Strong historical one.' })
+    await user.click(wrong)
+    await user.click(wrong)
+    expect(wrong).toHaveAttribute('aria-pressed', 'false')
+    await waitFor(() => expect(api.saveFeedback).toHaveBeenCalledTimes(2))
+    const [second] = api.saveFeedback.mock.calls[1] as [{ items: { verdict: string }[] }]
+    expect(second.items[0]?.verdict).toBe('cleared')
+  })
+
+  it('takes a verdict back, and says so, when it could not be saved', async () => {
+    const user = userEvent.setup()
+    api.saveFeedback.mockRejectedValue(new Error('The database is down.'))
+    await judging()
+    await user.click(screen.getByRole('button', { name: 'Mark wrong: Strong historical one.' }))
+
+    expect(await screen.findByText('That verdict was not saved')).toBeInTheDocument()
+    expect(screen.getByText('The database is down.')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Mark wrong: Strong historical one.' }),
+    ).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('marks several ticked rows in one save, then clears the ticks', async () => {
+    const user = userEvent.setup()
+    await judging()
+    await user.click(screen.getByRole('checkbox', { name: 'Select: Strong historical one.' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Select: Weak historical one.' }))
+    expect(screen.getByText('2 selected')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Mark selected wrong' }))
+
+    await waitFor(() => expect(api.saveFeedback).toHaveBeenCalledTimes(1))
+    const [call] = api.saveFeedback.mock.calls[0] as [
+      { items: { requirement_id: number; verdict: string }[] },
+    ]
+    expect(call.items.map((i) => [i.requirement_id, i.verdict]).sort()).toEqual([
+      [102, 'incorrect'],
+      [103, 'incorrect'],
+    ])
+    expect(screen.queryByText('2 selected')).toBeNull()
+  })
+
+  it('ticks every row of a table with the box in its header', async () => {
+    const user = userEvent.setup()
+    await judging()
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Select every row in Historical Matches' }),
+    )
+    expect(screen.getByText('3 selected')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Clear selection' }))
+    expect(screen.queryByText('3 selected')).toBeNull()
+  })
+
+  it('offers no verdicts on the No Match table, which has no match to judge', async () => {
+    await judging()
+    expect(within(tableFor('No Match')).queryByRole('checkbox')).toBeNull()
+    expect(within(tableFor('No Match')).queryByRole('button', { name: /Mark/ })).toBeNull()
+  })
+
+  it('cannot judge a row that has no stored requirement behind it', async () => {
+    const result = makeMatchResult()
+    result.historical = [
+      makeRow({
+        requirement: 'Old result row.',
+        layer: 'historical',
+        matched_requirement: 'x',
+        accepted: true,
+      }),
+    ]
+    renderResults(result)
+    await loaded()
+    expect(screen.getByRole('button', { name: 'Mark wrong: Old result row.' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Select: Old result row.' })).toBeDisabled()
+  })
+
+  it('says how many verdicts are waiting to take effect, and matches again on request', async () => {
+    const user = userEvent.setup()
+    const onMatchAgain = vi.fn()
+    api.matchDocument.mockResolvedValue({ job_id: 77 })
+    renderResults(makeMatchResult(), onMatchAgain)
+    await user.click(
+      await screen
+        .findByRole('button', { name: 'Mark wrong: Strong historical one.' })
+        .then(async (b) => {
+          await waitFor(() => expect(b).toBeEnabled())
+          return b
+        }),
+    )
+
+    expect(await screen.findByText(/1 verdict saved/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Match again now' }))
+    await waitFor(() => expect(onMatchAgain).toHaveBeenCalledWith(77))
+    expect(api.matchDocument).toHaveBeenCalledWith(6032, expect.anything())
+  })
+
+  it('does not offer to match again when nobody can act on it', async () => {
+    const user = userEvent.setup()
+    await judging()
+    await user.click(screen.getByRole('button', { name: 'Mark wrong: Strong historical one.' }))
+    expect(await screen.findByText(/1 verdict saved/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Match again now' })).toBeNull()
+  })
+
+  it('labels a match that a reviewer confirmed, and one carried over from a similar requirement', () => {
+    const result = makeMatchResult()
+    result.historical = [
+      makeRow({
+        requirement: 'Confirmed one.',
+        requirement_id: 201,
+        layer: 'historical',
+        accepted: true,
+        matched_requirement: 'm1',
+        feedback: 'confirmed',
+        similarity: 1,
+      }),
+      makeRow({
+        requirement: 'Carried one.',
+        requirement_id: 202,
+        layer: 'historical',
+        accepted: true,
+        matched_requirement: 'm2',
+        feedback: 'learned',
+        similarity: 0.95,
+      }),
+    ]
+    renderResults(result)
+    expect(screen.getByText('Confirmed by a reviewer')).toBeInTheDocument()
+    expect(
+      screen.getByText('Learned from a similar requirement a reviewer confirmed'),
+    ).toBeInTheDocument()
+  })
+
+  it('explains what earlier verdicts did to this run', () => {
+    const result = {
+      ...makeMatchResult(),
+      learning: {
+        verdicts: 40,
+        confirmed: 2,
+        inherited: 1,
+        candidates_excluded: 3,
+        historical_threshold: { value: 0.7, base: 0.6, learned: true },
+      },
+    }
+    renderResults(result)
+    const note = screen.getByText(/Shaped by reviewers/).parentElement
+    expect(note).toHaveTextContent('2 matches used as a reviewer confirmed')
+    expect(note).toHaveTextContent('1 match carried over from a near-identical requirement')
+    expect(note).toHaveTextContent(
+      '3 requirements given a different match because the first was marked wrong',
+    )
+    expect(note).toHaveTextContent('accepted from 0.70 (it was 0.60)')
+  })
+
+  it('says nothing about learning when nothing was learned', () => {
+    const result = {
+      ...makeMatchResult(),
+      learning: {
+        verdicts: 0,
+        confirmed: 0,
+        inherited: 0,
+        candidates_excluded: 0,
+        historical_threshold: { value: 0.6, base: 0.6, learned: false },
+      },
+    }
+    renderResults(result)
+    expect(screen.queryByText(/Shaped by reviewers/)).toBeNull()
+  })
+
+  it('cannot judge a result that is not tied to a stored document', () => {
+    const result = { ...makeMatchResult(), document: { id: null, name: 'x.docx' } }
+    renderResults(result)
+    expect(
+      screen.getByRole('button', { name: 'Mark wrong: Strong historical one.' }),
+    ).toBeDisabled()
+    expect(api.listFeedback).not.toHaveBeenCalled()
   })
 })
 

@@ -27,6 +27,7 @@ from procrastinate.testing import InMemoryConnector
 from test_ingest import OTHERS, make_docx
 from test_matching_service import FakeMaster, FakeStore, hist_hit, master_hit
 from utils import jobs
+from utils.feedback import InMemoryFeedbackStore
 from utils.job_store import InMemoryJobStore
 from utils.responses import InMemoryResponseStore
 from utils.unlimited_ocr_processor import UnlimitedOCRProcessor
@@ -62,6 +63,16 @@ class FakeRepository:
     def get_document(self, document_id):
         return self.DOCS.get(document_id)
 
+    def get_requirement_texts_and_vectors(self, requirement_ids):
+        """Each stored requirement's text, document and (tiny, fake) vector."""
+        found = {}
+        for name, rows in self.ROWS.items():
+            for r in rows:
+                if r['id'] in requirement_ids:
+                    found[r['id']] = {'text': r['requirement'], 'document_name': name,
+                                      'vector': [1.0, float(r['id']), 0.0]}
+        return found
+
     def get_requirement_document(self, requirement_id):
         for name, rows in self.ROWS.items():
             if any(r['id'] == requirement_id for r in rows):
@@ -92,13 +103,14 @@ class IngestStore(FakeStore):
         return self.save_ok
 
 
-def make_services(store=None, master=None, vectorstore=None, processor=None):
+def make_services(store=None, master=None, vectorstore=None, processor=None, feedback=None):
     services = jobs.Services(repository=FakeRepository(),
                              store=store or InMemoryJobStore(),
                              master_db=master or FakeMaster({'A': master_hit()}),
                              vectorstore=vectorstore or IngestStore({'C': [hist_hit(0.9)]}),
                              processor=processor or UnlimitedOCRProcessor(lazy=True),
-                             responses=InMemoryResponseStore())
+                             responses=InMemoryResponseStore(),
+                             feedback=feedback or InMemoryFeedbackStore())
     # A real temporary directory for uploads; it is removed when the services are dropped.
     services._tmp = tempfile.TemporaryDirectory()
     services._uploads_dir = Path(services._tmp.name)
@@ -190,6 +202,50 @@ def test_the_document_is_excluded_from_its_own_historical_search():
         jobs.set_services(previous)
 
     assert vectorstore.calls and all(c['exclude_document'] == 'Doc.docx' for c in vectorstore.calls)
+
+
+class VectorStore(FakeStore):
+    """A store that holds each stored requirement's vector and searches by vector."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.asked_for, self.searched = None, None
+
+    def get_embeddings(self, ids):
+        self.asked_for = list(ids)
+        return {i: f"vector-{i}" for i in ids}
+
+    def search_by_vectors(self, vectors, top_k, threshold, exclude_document):
+        self.searched = (list(vectors), exclude_document)
+        return [[hist_hit(0.9)] for _ in vectors]
+
+
+class VectorMaster(FakeMaster):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.embeddings_seen = []
+
+    def search_requirement(self, text, threshold=None, embedding=None):
+        self.embeddings_seen.append((text, embedding))
+        return self.answers.get(text)
+
+
+def test_a_match_job_reads_the_stored_vectors_and_embeds_nothing():
+    vectorstore, master = VectorStore({}), VectorMaster({'A': master_hit()})
+    store = InMemoryJobStore()
+    previous = jobs.set_services(make_services(store=store, master=master, vectorstore=vectorstore))
+    try:
+        with jobs.app.replace_connector(InMemoryConnector()):
+            job_id = jobs.match_document.defer(document_id=7)
+            run_match_worker()
+    finally:
+        jobs.set_services(previous)
+
+    assert vectorstore.asked_for == [7, 8, 9]                      # every row of the document, once
+    assert master.embeddings_seen == [('A', 'vector-7'), ('B', 'vector-8'), ('C', 'vector-9')]
+    assert vectorstore.searched == (['vector-8', 'vector-9'], 'Doc.docx')       # the master's A is not searched
+    assert vectorstore.calls == []                                 # nothing was embedded and searched by text
+    assert store.get_result(job_id)['counts'] == {'total': 3, 'deviation': 1, 'historical': 2, 'no_match': 0}
 
 
 def test_progress_is_reported_and_ends_complete():

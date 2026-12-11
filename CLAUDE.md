@@ -97,6 +97,25 @@ separate processes. They share code through `utils/` and nothing else.
   processor first for a PDF, and `UnlimitedOCRProcessor.load` refuses, with a readable
   error, when less than `UNLIMITED_OCR_MIN_FREE_GB` is free. Tests in `tests/test_jobs.py`
   and `tests/test_ocr_processor.py` pin both.
+- **Never embed what is already stored.** Embedding is nearly all of the time (about 15 texts a
+  second on CPU). A stored document's vectors are in the table, so `match_document` reads them
+  (`get_embeddings`) and passes them to `match_requirements(embeddings=...)`, which searches the
+  library with `search_by_vectors` over one connection. Storing goes through `_embed_texts`: one
+  batch, and a text already stored reuses its vector. Do not add a call that encodes one text at a
+  time inside a loop. `tests/test_embedding_reuse.py` and `tests/test_matching_service.py` pin this.
+- **Reviewers' verdicts are append-only and live in the jobs database.** `match_feedback`
+  (`utils/feedback.py`, created by `scripts/migrate_jobs_schema.py`) records Correct/Wrong on a match,
+  keyed by the wording of the requirement and the match, never by row id. Never update or delete its
+  rows: changing a mind adds a row and the newest wins. The API only writes and lists them; the
+  match job builds a `FeedbackMemory` and passes it to `match_requirements(feedback=...)`, which
+  uses confirmed matches, drops rejected ones, and lets near-identical requirements inherit both.
+  A feedback table that cannot be read must never stop a match (`match_document` falls back to
+  matching without it). `tests/test_feedback.py` pins the rules.
+- **The OCR model is pinned to one commit** (`UNLIMITED_OCR_REVISION` in `config.py`).
+  The model runs with `trust_remote_code`, so its Python files are downloaded and executed;
+  following `main` would let an upstream change run new code here unannounced. Both the
+  tokenizer and the weights load at that commit. To upgrade: change the hash, run a PDF
+  through, check the output, commit the new hash. Never set it to a branch name.
 - **Start the API with `run_api.py`, never a bare `uvicorn`.** On Windows the
   default event loop cannot drive async psycopg, and a plain `uvicorn` hangs at
   startup. The same applies to workers: use `run_worker.py`.

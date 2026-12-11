@@ -90,6 +90,12 @@ export interface MatchRow {
   match_type: string
   deviation_id: string | null
   error: string | null
+  /**
+   * Set when a reviewer's earlier verdict decided this row: `confirmed` (this very requirement
+   * and match were confirmed) or `learned` (a near-identical requirement was). Absent in results
+   * made before verdicts existed.
+   */
+  feedback?: 'confirmed' | 'learned' | null
 }
 
 export interface MatchCounts {
@@ -104,6 +110,23 @@ export interface DocumentRef {
   name: string
 }
 
+/** How reviewers' verdicts shaped a match run. Absent when none were consulted. */
+export interface LearningInfo {
+  verdicts: number
+  /** Requirements answered by the very match a reviewer confirmed. */
+  confirmed: number
+  /** Requirements answered by a confirmation made on a near-identical requirement. */
+  inherited: number
+  /** Requirements whose best candidate was dropped because a reviewer marked it wrong. */
+  candidates_excluded: number
+  historical_threshold: {
+    value: number
+    base: number
+    /** True when the value was learned from verdicts rather than taken from the settings. */
+    learned: boolean
+  }
+}
+
 /** Result of a match job. */
 export interface MatchResult {
   document: DocumentRef
@@ -111,6 +134,7 @@ export interface MatchResult {
   deviation: MatchRow[]
   historical: MatchRow[]
   no_match: MatchRow[]
+  learning?: LearningInfo
 }
 
 /** Result of an upload job in `match` or `store` mode. */
@@ -180,6 +204,43 @@ export interface ResponseVersion {
   text: string
   author: string | null
   saved_at: string
+}
+
+// ---- Reviewer verdicts on matches ---------------------------------------------
+
+export type VerdictKind = 'correct' | 'incorrect'
+
+/** A reviewer's current verdict on one requirement's match. */
+export interface FeedbackVerdict {
+  requirement_id: number
+  matched_requirement: string
+  verdict: VerdictKind
+  layer: 'master' | 'historical'
+  author: string | null
+  created_at: string | null
+}
+
+/** One verdict to save. `cleared` withdraws an earlier one. */
+export interface FeedbackItem {
+  requirement_id: number
+  verdict: VerdictKind | 'cleared'
+  layer: 'master' | 'historical'
+  matched_requirement: string
+  match_source?: string
+  deviation_id?: string
+  comments?: string
+  similarity?: number
+}
+
+/** What reviewers have taught the system so far. */
+export interface FeedbackSummary {
+  total: number
+  correct: number
+  incorrect: number
+  base_threshold: number
+  /** The historical accept threshold matching uses now. */
+  threshold_in_use: number
+  learned_threshold: { value: number; labels: number; correct: number; incorrect: number } | null
 }
 
 /** What the live socket sends. `resync` means events may have been missed: refetch. */

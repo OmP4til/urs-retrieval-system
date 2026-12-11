@@ -40,7 +40,7 @@ class FakeMaster:
         self.raises_for = set(raises_for)
         self.calls = []
 
-    def search_requirement(self, text, threshold=None):
+    def search_requirement(self, text, threshold=None, embedding=None, exclude_keys=None):
         self.calls.append((text, threshold))
         if text in self.raises_for:
             raise RuntimeError("master exploded")
@@ -327,6 +327,102 @@ def test_inline_format_empty_cases():
     assert format_comments_inline(None) == ''
     assert format_comments_inline('') == ''
     assert format_comments_inline(json.dumps({'count': 0, 'comments': []})) == 'No comments'
+
+
+# --------------------------------------------------------------------------- #
+# Matching with vectors that are already known (a stored document's own)
+# --------------------------------------------------------------------------- #
+class VectorMaster(FakeMaster):
+    """A master database that takes the requirement's vector, like the real one."""
+
+    def search_requirement(self, text, threshold=None, embedding=None):
+        self.calls.append((text, threshold, embedding))
+        return self.answers.get(text)
+
+
+class VectorStore(FakeStore):
+    """A store that can search for many vectors at once, like the real one."""
+
+    def __init__(self, by_vector=None, **kw):
+        super().__init__(**kw)
+        self.by_vector = by_vector or {}
+        self.batches = []
+        self.batch_raises = False
+
+    def search_by_vectors(self, vectors, top_k, threshold, exclude_document):
+        self.batches.append(dict(vectors=list(vectors), top_k=top_k, threshold=threshold,
+                                 exclude_document=exclude_document))
+        if self.batch_raises:
+            raise RuntimeError("connection refused")
+        return [self.by_vector.get(v, []) for v in vectors]
+
+
+def with_ids(*texts):
+    return [{'id': 100 + i, 'text': t, 'category': 'cat', 'priority': 'high'}
+            for i, t in enumerate(texts)]
+
+
+def test_known_vectors_reach_the_master_database():
+    master = VectorMaster({'A': master_hit()})
+    run(with_ids('A', 'B'), master, None, embeddings={100: 'vec-a', 101: 'vec-b'})
+    assert [(c[0], c[2]) for c in master.calls] == [('A', 'vec-a'), ('B', 'vec-b')]
+
+
+def test_known_vectors_search_the_history_in_one_batch_and_embed_nothing():
+    store = VectorStore(by_vector={'vec-b': [hist_hit(0.9, 'old B')]})
+    report = run(with_ids('A', 'B'), None, store, name="New.docx",
+                 embeddings={100: 'vec-a', 101: 'vec-b'})
+    assert len(store.batches) == 1 and store.calls == []          # one call, no per-text search
+    assert store.batches[0]['vectors'] == ['vec-a', 'vec-b']      # in requirement order
+    assert (store.batches[0]['top_k'], store.batches[0]['threshold'],
+            store.batches[0]['exclude_document']) == (3, SEARCH_T, 'New.docx')
+    assert [r.matched_requirement for r in report.rows] == ['', 'old B']
+    assert report.rows[1].layer == LAYER_HISTORICAL and report.rows[0].layer == LAYER_NONE
+
+
+def test_only_what_the_master_left_unanswered_is_searched_in_the_batch():
+    master = VectorMaster({'A': master_hit()})
+    store = VectorStore()
+    run(with_ids('A', 'B'), master, store, embeddings={100: 'vec-a', 101: 'vec-b'})
+    assert store.batches[0]['vectors'] == ['vec-b']
+
+
+def test_batched_and_one_by_one_searches_give_the_same_report():
+    answers = {'A': [hist_hit(0.9, 'old A'), hist_hit(0.5, 'weaker')], 'B': [hist_hit(0.2)]}
+    one_by_one = run(with_ids('A', 'B', 'C'), None, FakeStore(answers))
+    batched = run(with_ids('A', 'B', 'C'), None,
+                  VectorStore(by_vector={'va': answers['A'], 'vb': answers['B']}),
+                  embeddings={100: 'va', 101: 'vb', 102: 'vc'})
+    assert batched.to_dict() == one_by_one.to_dict()
+
+
+def test_a_failed_batch_falls_back_to_one_search_per_requirement():
+    store = VectorStore(answers={'A': [hist_hit(0.9, 'old A')]}, raises_for={'B'})
+    store.batch_raises = True
+    report = run(with_ids('A', 'B'), None, store, embeddings={100: 'va', 101: 'vb'})
+    assert report.rows[0].matched_requirement == 'old A'          # the fallback answered it
+    assert report.rows[1].error == 'db exploded'                  # and B's failure stays on B
+    assert len(store.calls) == 2
+
+
+def test_a_requirement_without_a_known_vector_uses_the_slow_path_for_everything():
+    store = VectorStore(answers={'A': [hist_hit(0.9, 'old A')], 'B': [hist_hit(0.8, 'old B')]})
+    report = run(with_ids('A', 'B'), None, store, embeddings={100: 'va'})     # no vector for B
+    assert store.batches == [] and len(store.calls) == 2
+    assert [r.matched_requirement for r in report.rows] == ['old A', 'old B']
+
+
+def test_without_vectors_nothing_changes():
+    master = VectorMaster({'A': master_hit()})
+    store = VectorStore(answers={'B': [hist_hit(0.9, 'old B')]})
+    report = run(with_ids('A', 'B'), master, store)
+    assert master.calls[0][2] is None and store.batches == []
+    assert [r.layer for r in report.rows] == [LAYER_MASTER, LAYER_HISTORICAL]
+
+
+def test_a_master_database_without_the_vector_parameter_still_works_without_vectors():
+    report = run(with_ids('A'), FakeMaster({'A': master_hit()}), FakeStore())
+    assert report.rows[0].layer == LAYER_MASTER
 
 
 # --------------------------------------------------------------------------- #
