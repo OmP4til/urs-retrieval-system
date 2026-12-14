@@ -1,8 +1,41 @@
+/* The form on the left, the chosen document on the right. Below 1100px there is no room for two
+   columns, so the preview drops under the form, which stays centred in its narrow column. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+}
+
 .page {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
+  width: 100%;
   max-width: 760px;
+  margin-inline: auto;
+}
+
+.preview {
+  min-width: 0;
+}
+
+@media (min-width: 1100px) {
+  .layout {
+    grid-template-columns: minmax(0, 760px) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .page {
+    margin-inline: 0;
+  }
+
+  /* Stays in view while the form beside it scrolls, and is as tall as the screen allows. */
+  .preview {
+    position: sticky;
+    top: var(--space-4);
+    height: calc(100vh - 9rem);
+    min-height: 30rem;
+  }
 }
 
 .lead {

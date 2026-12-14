@@ -29,6 +29,9 @@ SECURITY_HEADERS = (
     (b"referrer-policy", b"no-referrer"),
     (b"content-security-policy", (
         b"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        # A PDF chosen on the upload page is shown in the browser's viewer from a blob: address the
+        # page made itself from the user's own file. Nothing else may be framed.
+        b"frame-src blob:; "
         b"frame-ancestors 'none'; base-uri 'self'; form-action 'self'")),
 )
 

@@ -1,0 +1,50 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--grey-4);
+  border-radius: var(--radius-md);
+  background: var(--white);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+
+.name {
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  color: var(--grey-1);
+  font-size: 0.86rem;
+}
+
+.frame {
+  flex: 1;
+  width: 100%;
+  min-height: 28rem;
+  border: 1px solid var(--grey-4);
+  border-radius: var(--radius-sm);
+  background: var(--wash);
+}
+
+/* The pages sit on grey, as in a word processor, and scroll inside the panel. */
+.pages {
+  flex: 1;
+  min-height: 28rem;
+  overflow: auto;
+  border: 1px solid var(--grey-4);
+  border-radius: var(--radius-sm);
+  background: var(--wash);
+}
+
+.pages[hidden] {
+  display: none;
+}

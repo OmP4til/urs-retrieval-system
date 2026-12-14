@@ -578,6 +578,9 @@ def test_every_answer_carries_the_safety_headers():
         assert answer['x-frame-options'] == 'DENY'
         assert "frame-ancestors 'none'" in answer['content-security-policy']
         assert "default-src 'self'" in answer['content-security-policy']
+        # Only the upload page's PDF preview (a blob: address it made) may be framed.
+        assert "frame-src blob:" in answer['content-security-policy']
+        assert "script-src" not in answer['content-security-policy']
 
 
 def test_without_a_build_there_is_no_app_and_the_api_still_works():

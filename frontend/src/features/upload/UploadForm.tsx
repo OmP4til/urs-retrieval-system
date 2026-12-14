@@ -19,12 +19,24 @@ interface UploadFormProps {
   isSubmitting: boolean
   /** A problem reported by the server for the last attempt. */
   serverError?: string | null
+  /** Told whenever the chosen file changes (or is cleared), so a preview can follow it. */
+  onFileChange?: (file: File | null) => void
 }
 
-export function UploadForm({ onSubmit, isSubmitting, serverError = null }: UploadFormProps) {
+export function UploadForm({
+  onSubmit,
+  isSubmitting,
+  serverError = null,
+  onFileChange,
+}: UploadFormProps) {
   const [file, setFile] = useState<File | null>(null)
   const [mode, setMode] = useState<Mode>('match')
   const [force, setForce] = useState(false)
+
+  function chooseFile(next: File | null) {
+    setFile(next)
+    onFileChange?.(next)
+  }
 
   // Derived from the file, not stored: it can never disagree with it.
   const fileProblem = file ? validateFile(file) : null
@@ -37,7 +49,7 @@ export function UploadForm({ onSubmit, isSubmitting, serverError = null }: Uploa
 
   return (
     <form className={styles.form} onSubmit={handleSubmit} noValidate>
-      <FileDropzone file={file} onFile={setFile} disabled={isSubmitting} />
+      <FileDropzone file={file} onFile={chooseFile} disabled={isSubmitting} />
       {fileProblem ? (
         <ErrorBanner title="This file cannot be uploaded">{fileProblem}</ErrorBanner>
       ) : null}
