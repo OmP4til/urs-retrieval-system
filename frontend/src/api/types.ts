@@ -57,6 +57,11 @@ export interface Job {
   error: string | null
 }
 
+/** A job as listed on the activity page: the same, plus when it was queued. */
+export interface JobListItem extends Job {
+  created_at: string | null
+}
+
 export interface UploadAccepted {
   /** Null for a new file: the id exists only once the job has stored the rows. */
   document_id: number | null

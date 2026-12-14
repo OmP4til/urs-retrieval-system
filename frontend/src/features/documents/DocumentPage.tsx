@@ -2,7 +2,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { ApiError } from '@/api'
 import { Button, Card, ErrorBanner, Metric, Spinner } from '@/components/ui'
+import { latestMatch, useJobList } from '@/features/activity'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
+import { formatDateTime } from '@/lib/format'
 
 import styles from './DocumentPage.module.css'
 import { RequirementList } from './RequirementList'
@@ -16,6 +18,7 @@ export function DocumentPage() {
   const documents = useDocuments()
   const match = useMatchDocument()
   const navigate = useNavigate()
+  const jobs = useJobList()
 
   const document = documents.data?.find((doc) => doc.id === id)
   useDocumentTitle(document?.name)
@@ -32,6 +35,8 @@ export function DocumentPage() {
     )
   }
 
+  const lastMatch = jobs.data ? latestMatch(jobs.data, document.id) : undefined
+
   const matchError = match.error
     ? match.error instanceof ApiError
       ? match.error.detail
@@ -45,7 +50,15 @@ export function DocumentPage() {
       <div className={styles.summary}>
         <Metric label="Requirements" value={document.requirement_count} />
         <Card className={styles.action}>
-          <p>Check this document against the master database and every other document.</p>
+          <div>
+            <p>Check this document against the master database and every other document.</p>
+            {lastMatch ? (
+              <p className={styles.last}>
+                Last matched {formatDateTime(lastMatch.created_at)}.{' '}
+                <Link to={`/jobs/${lastMatch.id}`}>See that result</Link>
+              </p>
+            ) : null}
+          </div>
           <Button
             variant="primary"
             disabled={match.isPending}

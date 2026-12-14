@@ -47,6 +47,10 @@ class Job(BaseModel):
     error: Optional[str] = None
 
 
+class JobListItem(Job):
+    created_at: Optional[str] = None      # ISO timestamp: when the job was queued
+
+
 class JobCreated(BaseModel):
     job_id: int
 

@@ -13,6 +13,7 @@ export const queryKeys = {
   feedbackSummary: ['feedback-summary'] as const,
   responseHistory: (documentId: number, requirementId: number) =>
     ['documents', documentId, 'responses', requirementId, 'history'] as const,
+  jobList: ['job-list'] as const,
   job: (jobId: number) => ['jobs', jobId] as const,
   jobResult: (jobId: number) => ['jobs', jobId, 'result'] as const,
 }

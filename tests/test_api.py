@@ -8,6 +8,7 @@ real procrastinate worker against the in-memory queue.
     python tests/test_api.py
 """
 
+import asyncio
 import json
 import os
 import sys
@@ -115,6 +116,64 @@ def test_match_request_returns_202_and_a_queued_job():
         job = client.get(f"/api/jobs/{job_id}").json()
     assert job['status'] == 'queued'
     assert job['document_id'] == 7 and job['queue'] == 'match'
+
+
+# --------------------------------------------------------------------------- #
+# The job list: the way back to an earlier result
+# --------------------------------------------------------------------------- #
+def test_the_job_list_is_empty_before_anything_has_run():
+    with client_for() as (client, _):
+        response = client.get("/api/jobs")
+    assert response.status_code == 200 and response.json() == []
+
+
+def test_the_job_list_shows_uploads_and_matches_newest_first():
+    with client_for() as (client, _):
+        upload_id = post_upload(client, "New Spec.docx", docx_bytes()).json()['job_id']
+        match_id = client.post("/api/documents/7/match").json()['job_id']
+        listed = client.get("/api/jobs").json()
+
+    assert [job['id'] for job in listed] == [match_id, upload_id]
+    assert (listed[0]['task'], listed[0]['document_id']) == ('match_document', 7)
+    assert (listed[1]['task'], listed[1]['document_name']) == ('process_document', 'New Spec.docx')
+    assert {job['status'] for job in listed} == {'queued'}
+
+
+def test_the_job_list_leaves_out_upkeep_jobs():
+    with client_for() as (client, _):
+        match_id = client.post("/api/documents/7/match").json()['job_id']
+        asyncio.run(jobs.recover_stalled_jobs.defer_async(timestamp=1))
+        listed = client.get("/api/jobs").json()
+    assert [job['id'] for job in listed] == [match_id]
+
+
+def test_the_job_list_reports_finished_jobs_and_honours_the_limit():
+    with client_for() as (client, _):
+        first = client.post("/api/documents/7/match").json()['job_id']
+        second = client.post("/api/documents/7/match").json()['job_id']
+        run_match_worker()
+
+        listed = client.get("/api/jobs").json()
+        limited = client.get("/api/jobs", params={'limit': 1}).json()
+        too_many = client.get("/api/jobs", params={'limit': 500})
+
+    assert [job['id'] for job in listed] == [second, first]
+    assert {job['status'] for job in listed} == {'succeeded'}
+    assert [job['id'] for job in limited] == [second]
+    assert too_many.status_code == 422
+
+
+def test_the_job_list_carries_when_each_job_was_queued():
+    class DatedStore(InMemoryJobStore):
+        def get_queued_times(self, job_ids):
+            return {job_id: '2026-12-11T10:44:41+05:30' for job_id in job_ids}
+
+    services = make_services(store=DatedStore())
+    with client_for(services) as (client, _):
+        job_id = client.post("/api/documents/7/match").json()['job_id']
+        listed = client.get("/api/jobs").json()
+    assert listed[0]['id'] == job_id
+    assert listed[0]['created_at'] == '2026-12-11T10:44:41+05:30'
 
 
 def test_result_is_409_while_the_job_has_not_run():

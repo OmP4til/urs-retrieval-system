@@ -336,6 +336,10 @@ def public_status(procrastinate_status: str) -> str:
     return _PUBLIC_STATUS.get(procrastinate_status, procrastinate_status)
 
 
+# The jobs a person starts. The rest (recovering stalled jobs, and so on) is upkeep.
+USER_TASKS = ('process_document', 'match_document')
+
+
 def job_summary(job: Any, progress: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """One job as the API returns it."""
     progress = progress or {}

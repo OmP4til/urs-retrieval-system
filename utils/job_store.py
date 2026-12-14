@@ -115,6 +115,16 @@ class JobStore:
         row = self._execute("SELECT result FROM job_results WHERE job_id = %s", (job_id,)).fetchone()
         return row[0] if row else None
 
+    def get_queued_times(self, job_ids) -> Dict[int, str]:
+        """When each job was queued, as ISO timestamps. procrastinate records it in its event log."""
+        ids = list(job_ids)
+        if not ids:
+            return {}
+        rows = self._execute(
+            "SELECT job_id, min(at) FROM procrastinate_events "
+            "WHERE type = 'deferred' AND job_id = ANY(%s) GROUP BY job_id", (ids,)).fetchall()
+        return {job_id: at.isoformat() for job_id, at in rows}
+
     def apply_schema(self) -> None:
         self._execute(SCHEMA_SQL)
 
@@ -140,3 +150,6 @@ class InMemoryJobStore:
 
     def get_result(self, job_id):
         return self.results.get(job_id)
+
+    def get_queued_times(self, job_ids):
+        return {}

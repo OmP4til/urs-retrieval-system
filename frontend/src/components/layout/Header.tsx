@@ -8,6 +8,7 @@ import styles from './Header.module.css'
 const LINKS = [
   { to: '/', label: 'Upload', end: true },
   { to: '/documents', label: 'Documents', end: false },
+  { to: '/activity', label: 'Recent activity', end: false },
 ] as const
 
 export function Header() {

@@ -117,6 +117,7 @@ shared schema can be changed deliberately.
 
 | Method | Path | Purpose |
 |---|---|---|
+| `GET` | `/api/jobs?limit=50` | Recent uploads and matches, newest first (`limit` 1-200). Each is a job as below plus `created_at`, when it was queued. Upkeep jobs are left out. It is how a person finds an earlier result again. *built* |
 | `GET` | `/api/jobs/{id}` | Current state. *built* |
 | `GET` | `/api/jobs/{id}/result` | The finished job's result (for a match job, the report below). `409` while queued or running, `404` if it failed or does not exist. *built* |
 | `GET` | `/api/jobs/{id}/events` | Server-sent events: a `progress` event whenever the state changes, then `done` or `failed`, then the stream closes. *built* |

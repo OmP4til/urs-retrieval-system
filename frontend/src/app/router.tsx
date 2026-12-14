@@ -1,5 +1,6 @@
 import { createBrowserRouter } from 'react-router-dom'
 
+import { ActivityPage } from '@/features/activity'
 import { AppShell } from '@/components/layout'
 import { DocumentPage, DocumentsPage } from '@/features/documents'
 import { JobPage } from '@/features/jobs'
@@ -14,6 +15,7 @@ export const router = createBrowserRouter([
     children: [
       { path: '/', element: <UploadPage /> },
       { path: '/jobs/:jobId', element: <JobPage /> },
+      { path: '/activity', element: <ActivityPage /> },
       { path: '/documents', element: <DocumentsPage /> },
       { path: '/documents/:documentId', element: <DocumentPage /> },
       { path: '*', element: <NotFoundPage /> },

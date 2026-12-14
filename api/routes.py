@@ -325,6 +325,26 @@ async def match_document(request: Request, document_id: int):
 # --------------------------------------------------------------------------- #
 # Jobs
 # --------------------------------------------------------------------------- #
+@router.get("/jobs", response_model=List[schemas.JobListItem])
+async def list_jobs(request: Request, limit: int = Query(50, ge=1, le=200)):
+    """What has been uploaded and matched, newest first: the way back to an earlier result."""
+    manager = _queue(request).job_manager
+    found = []
+    for task_name in jobs.USER_TASKS:
+        found.extend(await manager.list_jobs_async(task=task_name))
+    found.sort(key=lambda job: job.id, reverse=True)
+    found = found[:limit]
+
+    store = _services(request).store
+
+    def read_state():
+        times = store.get_queued_times([job.id for job in found])
+        return [{**jobs.job_summary(job, store.get_progress(job.id)), 'created_at': times.get(job.id)}
+                for job in found]
+
+    return await run_in_threadpool(read_state)
+
+
 @router.get("/jobs/{job_id}", response_model=schemas.Job)
 async def get_job(request: Request, job_id: int):
     job = await _get_job(request, job_id)
