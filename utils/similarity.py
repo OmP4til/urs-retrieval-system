@@ -103,3 +103,34 @@ def normalise_for_embedding(text: str) -> str:
     if not text:
         return ""
     return SECTION_PREFIX_RE.sub("", text).strip() or text.strip()
+
+
+# A requirement ID at the front: "UR_FR-79 - ", "URS_BR-01 - ", "UR_SAF-12: ".
+#
+# The ID names where a requirement sits in one customer's template, not what it asks for, so the
+# same requirement carries a different one in every URS. Measured on this database: 1,204 of 3,380
+# stored requirements start with one, and of 46 pairs that differ only by it, 15 failed the "same
+# numbers" check (the digits of the ID counted as numbers).
+#
+# Deliberately strict, because the cost of a wrong guess is a real number thrown away: an ID must be
+# capital letters with at least one underscore group, then a number, then a space (usually after a dash:
+# "UR_FR-79 - Steam", but also "UR_SM-11 Centralise").
+# "Class 100 - cleanroom", "ISO-9001 - quality" and "GAMP 5 - category" are not IDs and are left alone;
+# an unusual ID format is simply not stripped, which is the safe way to be wrong.
+REQUIREMENT_ID_RE = re.compile(
+    r'^\s*[A-Z]{2,6}(?:_[A-Z]{1,6})+[-_]?\d{1,4}[a-z]?\s*[-–—:]?\s+'
+)
+
+
+def strip_requirement_id(text: str) -> str:
+    """
+    Remove a leading requirement ID ("UR_FR-79 - ").
+
+    Used where wording is compared for its facts. It is NOT applied before embedding: stored vectors
+    were made with the ID in, and a query embedded differently from what it is searched against
+    would score worse until every stored row was re-embedded. Measured gain from doing so was small
+    (pairs differing only by ID: mean calibrated similarity 0.97 -> 0.99).
+    """
+    if not text:
+        return ""
+    return REQUIREMENT_ID_RE.sub("", text).strip() or text.strip()

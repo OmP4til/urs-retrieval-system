@@ -20,8 +20,9 @@ import numpy as np
 import config
 from test_matching_service import FakeStore, hist_hit, master_hit
 from utils.feedback import (CORRECT, INCORRECT, CLEARED, FeedbackMemory, InMemoryFeedbackStore,
-                            prepare_item, requirement_key)
+                            prepare_item, requirement_key, same_facts)
 from utils.matching_service import LAYER_HISTORICAL, LAYER_MASTER, LAYER_NONE, match_requirements
+from utils.similarity import strip_requirement_id
 
 ALIKE = [1.0, 0.1, 0.0]        # cosine 0.995 with [1, 0, 0]: calibrated 0.98
 OTHER = [1.0, 0.5, 0.0]        # cosine 0.894: calibrated 0.58
@@ -432,6 +433,38 @@ def test_counting_verdicts_does_not_need_their_vectors():
     assert with_vectors.verdicts[0]["requirement_vector"] == [0.1, 0.2]
     assert without.verdicts[0]["requirement_vector"] is None
     assert without.summary(0.6)["correct"] == 1
+
+
+def test_a_requirement_id_is_not_a_fact_about_the_requirement():
+    # The same requirement in two URSs carries a different ID. Its digits must not count as numbers.
+    a = "UR_TR-160 - Mass flow meter - Mass flow meter required for spray rate measurement"
+    b = "UR_TR-118 - Mass flow meter - Mass flow meter required for spray rate measurement"
+    assert same_facts(a, b)
+    assert same_facts("URS_BR-01 - General - Supplier shall deliver", "UR_SAF-12: General - Supplier shall deliver")
+    # ...but a real difference in the requirement still shows.
+    assert not same_facts(a, b.replace("spray rate", "spray rate not"))
+    assert not same_facts("UR_TR-1 - Pressure 1.5 bar", "UR_TR-1 - Pressure 15 bar")
+
+
+def test_a_real_number_that_looks_like_an_id_is_never_thrown_away():
+    # Not IDs: no underscore group, so they are left alone and their numbers still count.
+    for a, b in [("Class 100 - cleanroom required", "Class 10000 - cleanroom required"),
+                 ("ISO-9001 - quality system", "ISO-9002 - quality system"),
+                 ("GAMP 5 - category 4 software", "GAMP 4 - category 4 software"),
+                 ("REQ-12 - pressure test", "REQ-13 - pressure test")]:
+        assert strip_requirement_id(a) == a, a
+        assert not same_facts(a, b), (a, b)
+
+
+def test_strip_requirement_id_only_takes_the_leading_id():
+    assert strip_requirement_id("UR_FR-79 - Steam inlet - PID controlled") == "Steam inlet - PID controlled"
+    assert strip_requirement_id("URS_BR-01 - General - x") == "General - x"
+    # Seen in stored requirements: the ID followed by a space and no dash.
+    assert strip_requirement_id("UR_SM-11 Centralise control system") == "Centralise control system"
+    assert same_facts("UR_SM-11 Centralise control system", "UR_SM-10 - General - Centralise control system")
+    assert strip_requirement_id("The vessel (UR_FR-79 - see above) shall") == "The vessel (UR_FR-79 - see above) shall"
+    assert strip_requirement_id("UR_FR-79 - ") == "UR_FR-79 -"      # nothing left: keep the text
+    assert strip_requirement_id("") == ""
 
 
 if __name__ == "__main__":

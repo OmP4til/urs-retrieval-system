@@ -39,7 +39,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set,
 
 import numpy as np
 
-from utils.similarity import calibrate, normalise_for_embedding
+from utils.similarity import calibrate, normalise_for_embedding, strip_requirement_id
 
 CORRECT = "correct"
 INCORRECT = "incorrect"
@@ -123,8 +123,12 @@ _WORD_RE = re.compile(r"[a-z']+")
 
 
 def _facts(text: Optional[str]) -> Tuple[Tuple[str, ...], frozenset]:
-    """The numbers and meaning-flipping words in a requirement, ignoring a leading section number."""
-    body = normalise_for_embedding(text or "").lower()
+    """
+    The numbers and meaning-flipping words in a requirement, ignoring a leading section number
+    and a leading requirement ID: the digits of "UR_FR-79" are not facts about the requirement,
+    and counting them made the same requirement in another URS look different.
+    """
+    body = strip_requirement_id(normalise_for_embedding(text or "")).lower()
     words = set(_WORD_RE.findall(body))
     return tuple(sorted(_NUMBER_RE.findall(body))), frozenset(
         w for w in words if w in _MARKER_WORDS or w.endswith("n't"))
