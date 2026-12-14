@@ -213,6 +213,21 @@ def test_a_failed_job_reports_its_error_and_has_no_result():
     assert result.status_code == 404
 
 
+def test_a_number_too_big_to_be_a_job_is_a_404_not_a_server_error():
+    with client_for() as (client, _):
+        for path in ("/api/jobs/99999999999999999999", "/api/jobs/99999999999999999999/result",
+                     "/api/jobs/99999999999999999999/events", "/api/jobs/0", "/api/jobs/-5"):
+            assert client.get(path).status_code == 404, path
+
+
+def test_a_count_too_big_for_the_database_is_refused_up_front():
+    with client_for() as (client, _):
+        huge = "99999999999999999999"
+        assert client.get(f"/api/documents/7/requirements?offset={huge}").status_code == 422
+        body = {'text': 'x', 'based_on_version': int(huge)}
+        assert client.put("/api/documents/7/responses/1", json=body).status_code == 422
+
+
 def test_unknown_job_is_404_everywhere():
     with client_for() as (client, _):
         assert client.get("/api/jobs/12345").status_code == 404
@@ -511,6 +526,58 @@ def test_files_outside_the_build_folder_cannot_be_read():
         for path in ("/../secret.txt", "/%2e%2e/secret.txt", "/..%2fsecret.txt"):
             response = client.get(path)
             assert "do not serve me" not in response.text, path
+
+
+# --------------------------------------------------------------------------- #
+# Other websites
+# --------------------------------------------------------------------------- #
+def test_a_page_on_another_site_cannot_queue_work():
+    with client_for() as (client, services):
+        evil = {'Origin': 'http://evil.example'}
+        post = client.post("/api/documents/7/match", headers=evil)
+        upload = client.post("/api/documents", headers=evil,
+                             files={"file": ("a.docx", docx_bytes(), "application/octet-stream")})
+        queued = client.get("/api/jobs").json()
+    assert post.status_code == 403 and upload.status_code == 403
+    assert post.json()['detail'].startswith("Cross-site")
+    assert queued == []                              # nothing was queued behind the refusal
+    assert stored_files(services) == []              # and nothing was written to disk
+
+
+def test_the_apps_own_pages_and_tools_without_an_origin_are_let_through():
+    with client_for() as (client, _):
+        same_site = client.post("/api/documents/7/match", headers={'Origin': 'http://testserver'})
+        no_origin = client.post("/api/documents/7/match")
+        reading = client.get("/api/documents", headers={'Origin': 'http://evil.example'})
+    assert same_site.status_code == 202 and no_origin.status_code == 202
+    assert reading.status_code == 200      # reading is the browser's own cross-site rule to enforce
+
+
+def test_a_page_on_another_site_cannot_watch_a_document_live():
+    from starlette.websockets import WebSocketDisconnect
+    with client_for() as (client, _):
+        try:
+            with client.websocket_connect("/api/documents/7/live",
+                                          headers={'Origin': 'http://evil.example'}) as socket:
+                socket.receive_json()
+            refused = False
+        except WebSocketDisconnect:
+            refused = True
+        assert refused
+        with client.websocket_connect("/api/documents/7/live",
+                                      headers={'Origin': 'http://testserver'}):
+            pass                                     # the app's own page connects as before
+
+
+def test_every_answer_carries_the_safety_headers():
+    with client_for() as (client, _):
+        headers = client.get("/api/health").headers
+        refused = client.post("/api/documents/7/match", headers={'Origin': 'http://evil.example'})
+    for answer in (headers, refused.headers):
+        assert answer['x-content-type-options'] == 'nosniff'
+        assert answer['x-frame-options'] == 'DENY'
+        assert "frame-ancestors 'none'" in answer['content-security-policy']
+        assert "default-src 'self'" in answer['content-security-policy']
 
 
 def test_without_a_build_there_is_no_app_and_the_api_still_works():

@@ -116,6 +116,10 @@ separate processes. They share code through `utils/` and nothing else.
   following `main` would let an upstream change run new code here unannounced. Both the
   tokenizer and the weights load at that commit. To upgrade: change the hash, run a PDF
   through, check the output, commit the new hash. Never set it to a branch name.
+- **The API refuses other websites' requests.** `api/security.py` rejects an unsafe request or a
+  WebSocket whose `Origin` is not its `Host`, and adds the security headers. Do not add CORS
+  or loosen it to make a cross-origin tool work; run the tool through the API's own address.
+  `tests/test_api.py` pins it.
 - **Start the API with `run_api.py`, never a bare `uvicorn`.** On Windows the
   default event loop cannot drive async psycopg, and a plain `uvicorn` hangs at
   startup. The same applies to workers: use `run_worker.py`.

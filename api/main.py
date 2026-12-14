@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from api.events import LiveHub, listen_for_saves, saved_event
 from api.routes import router
+from api.security import SecurityMiddleware
 from utils import jobs
 from utils.responses import NOTIFY_CHANNEL
 
@@ -102,6 +103,7 @@ def create_app(services: Optional[jobs.Services] = None,
     application.state.services = services
     application.state.hub = hub
     application.state.queue = queue
+    application.add_middleware(SecurityMiddleware)
     application.include_router(router)       # before the catch-all, so /api wins
     if serve_frontend:
         from config import FRONTEND_DIST

@@ -255,6 +255,44 @@ def test_a_refusal_by_word_is_reported_with_words_own_message_and_leaves_no_fold
     assert _converter_folders() == before, "a failed conversion left its temp folder behind"
 
 
+def _script_sent_to_word(folder_name):
+    """The PowerShell script convert_doc_to_docx hands to Word for a file in a folder with this name."""
+    sent = []
+
+    def fake_run(command, *args, **kwargs):
+        sent.append(command[-1])
+        return _Proc("ERR: stopped here")      # nothing to convert: only the script matters
+
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp) / folder_name
+        folder.mkdir()
+        doc = folder / "source.doc"
+        doc.write_bytes(b'\xd0\xcf\x11\xe0 x')
+
+        def work(module):
+            try:
+                module.convert_doc_to_docx(str(doc))
+            except RuntimeError:
+                pass
+
+        _with_fake_word(fake_run, work)
+    return sent[0]
+
+
+def test_word_opens_an_upload_with_its_macros_switched_off():
+    script = _script_sent_to_word("plain")
+    # 3 = msoAutomationSecurityForceDisable, set before any document is opened.
+    assert "$w.AutomationSecurity=3" in script
+    assert script.index("AutomationSecurity=3") < script.index("Documents.Open")
+
+
+def test_a_quote_in_the_path_cannot_end_the_powershell_string():
+    script = _script_sent_to_word("O'Brien'); Write-Output 'x")
+    # Every quote in the path is doubled, so it stays inside the string.
+    assert "O''Brien''); Write-Output ''x" in script
+    assert "O'Brien')" not in script
+
+
 def test_word_not_starting_at_all_leaves_no_folder_either():
     before = _converter_folders()
     with tempfile.TemporaryDirectory() as tmp:

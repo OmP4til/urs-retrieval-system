@@ -81,7 +81,7 @@ class ResponseBody(BaseModel):
     """What a reviewer sends to save a response."""
     text: str = Field(max_length=MAX_TEXT_CHARS)
     # The version of the response the reviewer was looking at; 0 if there was none yet.
-    based_on_version: int = Field(ge=0)
+    based_on_version: int = Field(ge=0, le=2**31 - 1)
     # A self-declared display name. There is no login, so this is a label, not proof.
     author: Optional[str] = Field(default=None, max_length=MAX_AUTHOR_CHARS)
 

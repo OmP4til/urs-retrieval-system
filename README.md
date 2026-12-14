@@ -234,6 +234,14 @@ is ever rewritten).
 Uploaded files wait in `uploads/` (override with `URS_UPLOADS_DIR`) until a worker
 has read them; the limit is `MAX_UPLOAD_MB` (default 200).
 
+**Security.** There is no login, so keep the API on a trusted network. What is built in:
+a request that a page on another website starts (an upload, a match, a live connection) is
+refused, because its `Origin` is not the address it was sent to (`api/security.py`); answers
+carry `X-Frame-Options`, `nosniff`, `Referrer-Policy` and a Content-Security-Policy; uploads
+are checked for type and size and stored under a random name; an uploaded `.doc` is opened in
+Word with macros forced off. If the database password or an API key was ever committed, change it:
+removing it from a later commit does not remove it from the history.
+
 ## Web app (React)
 
 The React front end lives in [frontend/](frontend/). Build it once and the API serves

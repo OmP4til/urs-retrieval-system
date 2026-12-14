@@ -29,7 +29,15 @@ def _queue(request: Request):
     return request.app.state.queue
 
 
+# Ids and counts are stored as 64-bit and 32-bit integers. A number past that cannot be any
+# row, and handing it to the database is an error there (a 500 here), not an empty answer.
+MAX_ID = 2**63 - 1
+MAX_OFFSET = 2**31 - 1
+
+
 async def _get_job(request: Request, job_id: int):
+    if not 0 < job_id <= MAX_ID:
+        raise HTTPException(status_code=404, detail=f"No job with id {job_id}")
     found = list(await _queue(request).job_manager.list_jobs_async(id=job_id))
     if not found:
         raise HTTPException(status_code=404, detail=f"No job with id {job_id}")
@@ -72,7 +80,7 @@ async def list_documents(request: Request):
 async def document_requirements(request: Request, document_id: int,
                                 only_commented: bool = False,
                                 limit: int = Query(100, ge=1, le=1000),
-                                offset: int = Query(0, ge=0)):
+                                offset: int = Query(0, ge=0, le=MAX_OFFSET)):
     repo = _services(request).repository
     document = await run_in_threadpool(repo.get_document, document_id)
     if document is None:

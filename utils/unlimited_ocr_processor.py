@@ -122,6 +122,11 @@ def pdf_to_images(pdf_path: str, dpi: int = 300, out_dir: Optional[str] = None) 
     return paths
 
 
+def _powershell_quote(value: str) -> str:
+    """``value`` as a PowerShell single-quoted string: a quote inside it is doubled, not an exit."""
+    return "'" + value.replace("'", "''") + "'"
+
+
 def convert_doc_to_docx(src_path: str, out_dir: Optional[str] = None) -> str:
     """
     Convert a legacy Word 97-2003 .doc (OLE2) to .docx.
@@ -151,13 +156,15 @@ def convert_doc_to_docx(src_path: str, out_dir: Optional[str] = None) -> str:
     dst = os.path.join(target_dir, os.path.splitext(os.path.basename(src))[0] + '.docx')
 
     # wdFormatDocumentDefault = 16 (.docx). Open read-only so the source is untouched.
+    # AutomationSecurity 3 (msoAutomationSecurityForceDisable): a file opened through COM runs
+    # its macros by default, and this one came from an upload.
     script = (
         "$ErrorActionPreference='Stop';"
         "$w=New-Object -ComObject Word.Application;"
-        "$w.Visible=$false;$w.DisplayAlerts=0;"
+        "$w.Visible=$false;$w.DisplayAlerts=0;$w.AutomationSecurity=3;"
         "try{"
-        f"$d=$w.Documents.Open('{src}',$false,$true);"
-        f"$d.SaveAs2('{dst}',16);"
+        f"$d=$w.Documents.Open({_powershell_quote(src)},$false,$true);"
+        f"$d.SaveAs2({_powershell_quote(dst)},16);"
         "$d.Close($false);"
         "Write-Output 'OK'"
         "}catch{Write-Output ('ERR: '+$_.Exception.Message)}"
