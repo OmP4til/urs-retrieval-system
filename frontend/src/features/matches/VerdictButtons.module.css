@@ -45,3 +45,11 @@
   background: var(--red-soft);
   font-weight: 700;
 }
+
+/* On a touch screen a finger needs a bigger target than a mouse pointer does. */
+@media (pointer: coarse) {
+  .choice {
+    min-height: 44px;
+    padding-inline: var(--space-3);
+  }
+}

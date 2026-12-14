@@ -24,6 +24,10 @@
   --blue-soft: #edf6fa;
   --green: #7fa032;
   --green-soft: #f4f9e9;
+  /* Darker greens and blues for text: --green and --blue are for borders and fills only, they
+     are under the 4.5:1 contrast text needs on white. */
+  --green-text: #4f6b14;
+  --blue-text: #2f7083;
   --amber: #b26a00;
   --amber-soft: #fff4e0;
 

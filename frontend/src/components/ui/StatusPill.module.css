@@ -16,12 +16,12 @@
 
 .running {
   background: var(--blue-soft);
-  color: var(--blue);
+  color: var(--blue-text);
 }
 
 .succeeded {
   background: var(--green-soft);
-  color: #587020;
+  color: var(--green-text);
 }
 
 .failed {

@@ -146,7 +146,7 @@
 .badge {
   display: block;
   margin-top: var(--space-1);
-  color: var(--green);
+  color: var(--green-text);
   font-size: 0.78rem;
   font-weight: 700;
   text-decoration: none;
