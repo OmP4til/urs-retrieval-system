@@ -87,7 +87,7 @@
 .header {
   position: sticky;
   top: 0;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2);
   border-bottom: 2px solid var(--grey-4);
   background: var(--wash);
   color: var(--grey-1);
@@ -98,14 +98,19 @@
 }
 
 .cell {
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2);
   border-bottom: 1px solid var(--grey-4);
   vertical-align: top;
   overflow-wrap: anywhere;
 }
 
 .wide {
-  min-width: 18rem;
+  min-width: 15rem;
+}
+
+/* A single word: wrapping it mid-word ("function / al") only hides what it says. */
+.compact {
+  white-space: nowrap;
 }
 
 .footer {
@@ -126,10 +131,16 @@
 
 /* A match a reviewer called wrong stays visible, struck through, until the document is matched
    again; the verdict buttons beside it say why. */
-.rejected td:not(:last-child) {
+.rejected td:not(.verdictCell) {
   color: var(--grey-1);
   text-decoration: line-through;
   text-decoration-color: var(--red);
+}
+
+/* The verdict stays legible on a row struck through. */
+.verdictCell {
+  width: 1%;
+  white-space: nowrap;
 }
 
 .badge {

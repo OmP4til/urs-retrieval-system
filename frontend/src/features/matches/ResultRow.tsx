@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { Fragment, memo } from 'react'
 
 import type { MatchRow, ReviewerResponse, VerdictKind } from '@/api'
 import { cx } from '@/lib/cx'
@@ -7,7 +7,7 @@ import { truncate } from '@/lib/format'
 import { ResponseCell } from './ResponseCell'
 import styles from './ResultTable.module.css'
 import { SimilarityBar } from './SimilarityBar'
-import type { TableSpec } from './tableSpecs'
+import { VERDICT_AFTER, type Column, type TableSpec } from './tableSpecs'
 import { isJudgeable } from './useFeedback'
 import type { Responses } from './useResponses'
 import { VerdictButtons } from './VerdictButtons'
@@ -52,6 +52,42 @@ export const ResultRow = memo(function ResultRow({
   const judgeable = isJudgeable(row)
   const subject = truncate(row.requirement, 80)
 
+  /** What one column shows for this row. */
+  function renderCell(column: Column) {
+    const wide = column.wide ? styles.wide : undefined
+    const compact = column.compact ? styles.compact : undefined
+
+    if (column.kind === 'similarity') {
+      return (
+        <td className={styles.cell}>
+          <SimilarityBar value={row.similarity} />
+        </td>
+      )
+    }
+    if (column.kind === 'response') {
+      return (
+        <td className={cx(styles.cell, wide)}>
+          <ResponseCell
+            requirementId={row.requirement_id}
+            label={`${column.header} for: ${subject}`}
+            defaultText={column.text(row)}
+            saved={saved}
+            canSave={canSave}
+            onSave={onSave}
+          />
+        </td>
+      )
+    }
+    return (
+      <td className={cx(styles.cell, wide, compact)}>
+        {column.text(row)}
+        {column.id === 'matched' && row.feedback ? (
+          <span className={styles.badge}>{FEEDBACK_NOTE[row.feedback]}</span>
+        ) : null}
+      </td>
+    )
+  }
+
   return (
     <tr className={cx(verdict === 'incorrect' && styles.rejected)}>
       {spec.judge ? (
@@ -67,49 +103,22 @@ export const ResultRow = memo(function ResultRow({
           />
         </td>
       ) : null}
-      {spec.columns.map((column) => {
-        const wide = column.wide ? styles.wide : undefined
-
-        if (column.kind === 'similarity') {
-          return (
-            <td key={column.id} className={styles.cell}>
-              <SimilarityBar value={row.similarity} />
-            </td>
-          )
-        }
-        if (column.kind === 'response') {
-          return (
-            <td key={column.id} className={cx(styles.cell, wide)}>
-              <ResponseCell
-                requirementId={row.requirement_id}
-                label={`${column.header} for: ${subject}`}
-                defaultText={column.text(row)}
-                saved={saved}
-                canSave={canSave}
-                onSave={onSave}
+      {spec.columns.map((column) => (
+        <Fragment key={column.id}>
+          {renderCell(column)}
+          {/* Beside the match it judges, so it is never scrolled out of sight. */}
+          {spec.judge && column.id === VERDICT_AFTER ? (
+            <td className={cx(styles.cell, styles.verdictCell)}>
+              <VerdictButtons
+                subject={subject}
+                verdict={verdict}
+                disabled={!judgeable || !canJudge}
+                onMark={(next) => onMark([row], next)}
               />
             </td>
-          )
-        }
-        return (
-          <td key={column.id} className={cx(styles.cell, wide)}>
-            {column.text(row)}
-            {column.id === 'matched' && row.feedback ? (
-              <span className={styles.badge}>{FEEDBACK_NOTE[row.feedback]}</span>
-            ) : null}
-          </td>
-        )
-      })}
-      {spec.judge ? (
-        <td className={styles.cell}>
-          <VerdictButtons
-            subject={subject}
-            verdict={verdict}
-            disabled={!judgeable || !canJudge}
-            onMark={(next) => onMark([row], next)}
-          />
-        </td>
-      ) : null}
+          ) : null}
+        </Fragment>
+      ))}
     </tr>
   )
 })

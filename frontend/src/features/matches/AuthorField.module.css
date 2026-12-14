@@ -10,7 +10,7 @@
 }
 
 .input {
-  min-width: 16rem;
+  min-width: min(18rem, 100%);
   padding: 0.4rem 0.7rem;
   border: 1px solid var(--grey-3);
   border-radius: var(--radius-md);

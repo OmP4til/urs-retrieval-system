@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useState } from 'react'
+import { Fragment, useCallback, useId, useMemo, useState } from 'react'
 
 import type { MatchRow } from '@/api'
 import { Button, EmptyState } from '@/components/ui'
@@ -7,7 +7,7 @@ import { pluralize } from '@/lib/format'
 
 import { ResultRow } from './ResultRow'
 import styles from './ResultTable.module.css'
-import type { TableSpec } from './tableSpecs'
+import { VERDICT_AFTER, type TableSpec } from './tableSpecs'
 import { isJudgeable, type Feedback } from './useFeedback'
 import type { Responses } from './useResponses'
 
@@ -121,19 +121,18 @@ export function ResultTable({ spec, rows, responses, feedback, onDownload }: Res
                     </th>
                   ) : null}
                   {spec.columns.map((column) => (
-                    <th
-                      key={column.id}
-                      scope="col"
-                      className={cx(styles.header, column.wide && styles.wide)}
-                    >
-                      {column.header}
-                    </th>
+                    <Fragment key={column.id}>
+                      <th scope="col" className={cx(styles.header, column.wide && styles.wide)}>
+                        {column.header}
+                      </th>
+                      {/* Beside the match it judges, so it is never scrolled out of sight. */}
+                      {spec.judge && column.id === VERDICT_AFTER ? (
+                        <th scope="col" className={styles.header}>
+                          Is this match right?
+                        </th>
+                      ) : null}
+                    </Fragment>
                   ))}
-                  {spec.judge ? (
-                    <th scope="col" className={styles.header}>
-                      Is this match right?
-                    </th>
-                  ) : null}
                 </tr>
               </thead>
               <tbody>

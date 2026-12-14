@@ -21,6 +21,8 @@ export interface Column {
   kind: ColumnKind
   /** Wide columns hold sentences; narrow ones hold a word or a number. */
   wide?: boolean
+  /** A single word that must not break across lines ("functional", not "function / al"). */
+  compact?: boolean
   /** The cell's text. For a `response` column this is the starting value. */
   text: (row: MatchRow) => string
 }
@@ -63,12 +65,14 @@ const category: Column = {
   id: 'category',
   header: 'Category',
   kind: 'text',
+  compact: true,
   text: (r) => r.category,
 }
 const priority: Column = {
   id: 'priority',
   header: 'Priority',
   kind: 'text',
+  compact: true,
   text: (r) => r.priority,
 }
 const source: Column = {
@@ -161,6 +165,9 @@ export const TABLES: Record<TableId, TableSpec> = {
     ],
   },
 }
+
+/** The column the verdict buttons sit beside: the match they pass judgement on. */
+export const VERDICT_AFTER = 'matched'
 
 export const TABLE_ORDER: readonly TableId[] = ['deviation', 'historical', 'no_match']
 

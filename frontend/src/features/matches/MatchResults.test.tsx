@@ -414,6 +414,22 @@ describe('verdicts', () => {
     expect(screen.queryByText('3 selected')).toBeNull()
   })
 
+  it('puts the verdict beside the match it judges, so it is never scrolled out of sight', async () => {
+    await judging()
+    for (const name of ['Deviation List', 'Historical Matches']) {
+      const headers = within(tableFor(name))
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent)
+      const matched = headers.indexOf('Matched Requirement')
+      expect(headers[matched + 1]).toBe('Is this match right?')
+
+      // Every row follows the header: its buttons sit in that same column.
+      const rows = within(tableFor(name)).getAllByRole('row').slice(1)
+      const cell = within(rows[0]!).getAllByRole('cell')[matched + 1]!
+      expect(within(cell).getByRole('button', { name: /^Mark correct/ })).toBeInTheDocument()
+    }
+  })
+
   it('offers no verdicts on the No Match table, which has no match to judge', async () => {
     await judging()
     expect(within(tableFor('No Match')).queryByRole('checkbox')).toBeNull()
