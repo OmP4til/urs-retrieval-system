@@ -404,6 +404,36 @@ def test_batched_search_asks_for_the_extra_candidates_too():
     assert store.asked == 4 and report.rows[0].matched_requirement == "Old B"
 
 
+def test_a_decimal_point_is_part_of_the_requirement_key():
+    # "1.5 bar" and "15 bar" are different requirements: a verdict on one must not touch the other.
+    for a, b in [("Design pressure shall be 1.5 bar", "Design pressure shall be 15 bar"),
+                 ("Flow 2,5 L/min", "Flow 25 L/min"),
+                 ("Tolerance 0.5 mm", "Tolerance 05 mm")]:
+        assert requirement_key(a) != requirement_key(b), (a, b)
+    # Everything else about the key is unchanged: case, spacing and other punctuation still fold.
+    assert requirement_key("Pressure: 1.5 BAR.") == requirement_key("pressure 1.5 bar")
+    assert requirement_key("A sentence. Another one") == requirement_key("a sentence another one")
+
+
+def test_a_verdict_on_one_number_does_not_reach_a_different_number():
+    judged = "Design pressure shall be 1.5 bar"
+    memory = FeedbackMemory([verdict("incorrect", judged, "Some match")])
+    assert memory.rejected_for(requirement_key(judged)) == {requirement_key("Some match")}
+    assert memory.rejected_for(requirement_key("Design pressure shall be 15 bar")) == set()
+
+
+def test_counting_verdicts_does_not_need_their_vectors():
+    store = InMemoryFeedbackStore()
+    store.record([prepare_item({"requirement_id": 1, "verdict": "correct", "layer": "historical",
+                                "matched_requirement": "M", "similarity": 0.9},
+                               "A requirement", [0.1, 0.2], 1, "Doc", None)])
+    with_vectors = store.load_memory()
+    without = store.load_memory(include_vectors=False)
+    assert with_vectors.verdicts[0]["requirement_vector"] == [0.1, 0.2]
+    assert without.verdicts[0]["requirement_vector"] is None
+    assert without.summary(0.6)["correct"] == 1
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     failed = 0

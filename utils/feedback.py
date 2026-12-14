@@ -91,9 +91,18 @@ _COLUMNS = ("id, created_at, verdict, author, document_id, document_name, requir
 Verdict = Dict[str, Any]
 
 
+_DECIMAL_POINT_RE = re.compile(r"(?<=\d)[.,](?=\d)")
+
+
 def requirement_key(text: Optional[str]) -> str:
-    """Wording with case, spacing and punctuation removed: two texts a person would call the same."""
-    return re.sub(r"\W+", "", (text or "").lower())
+    """
+    Wording with case, spacing and punctuation removed: two texts a person would call the same.
+
+    A point or comma between digits is kept (as ``_``): it is part of the number, and without it
+    "1.5 bar" and "15 bar" would be the same requirement, and a verdict on one would apply to the
+    other.
+    """
+    return re.sub(r"\W+", "", _DECIMAL_POINT_RE.sub("_", (text or "").lower()))
 
 
 # Words whose presence or absence flips what a requirement asks for. Embeddings barely notice them:
@@ -226,10 +235,16 @@ class FeedbackStore:
                      r["match_source"], r["deviation_id"], r["matched_comments"], r["similarity"]))
         self._run(work)
 
-    def current(self) -> List[Verdict]:
-        """The newest verdict for every (requirement, match) pair, withdrawn ones included."""
+    def current(self, include_vectors: bool = True) -> List[Verdict]:
+        """
+        The newest verdict for every (requirement, match) pair, withdrawn ones included.
+
+        A vector is 4 KB a verdict, so a caller that only counts verdicts leaves them out.
+        """
+        columns = _COLUMNS if include_vectors else _COLUMNS.replace(
+            "requirement_vector", "NULL::real[]", 1)
         rows = self._run(lambda conn: conn.execute(
-            f"SELECT DISTINCT ON (requirement_key, matched_key) {_COLUMNS} FROM match_feedback "
+            f"SELECT DISTINCT ON (requirement_key, matched_key) {columns} FROM match_feedback "
             "ORDER BY requirement_key, matched_key, id DESC").fetchall())
         return [_as_verdict(row) for row in rows]
 
@@ -241,8 +256,8 @@ class FeedbackStore:
             (document_id,)).fetchall())
         return [_as_verdict(row) for row in rows]
 
-    def load_memory(self) -> "FeedbackMemory":
-        return FeedbackMemory(self.current())
+    def load_memory(self, include_vectors: bool = True) -> "FeedbackMemory":
+        return FeedbackMemory(self.current(include_vectors))
 
 
 class InMemoryFeedbackStore:
@@ -269,10 +284,10 @@ class InMemoryFeedbackStore:
             newest[key(row)] = row            # later rows replace earlier ones
         return list(newest.values())
 
-    def current(self) -> List[Verdict]:
+    def current(self, include_vectors: bool = True) -> List[Verdict]:
         with self._lock:
-            return [dict(r) for r in self._newest(
-                self._rows, lambda r: (r["requirement_key"], r["matched_key"]))]
+            return [{**r, **({} if include_vectors else {"requirement_vector": None})}
+                    for r in self._newest(self._rows, lambda r: (r["requirement_key"], r["matched_key"]))]
 
     def current_for_document(self, document_id: int) -> List[Verdict]:
         with self._lock:
@@ -280,8 +295,8 @@ class InMemoryFeedbackStore:
                 (r for r in self._rows if r["document_id"] == document_id),
                 lambda r: (r["requirement_id"], r["matched_key"]))]
 
-    def load_memory(self) -> "FeedbackMemory":
-        return FeedbackMemory(self.current())
+    def load_memory(self, include_vectors: bool = True) -> "FeedbackMemory":
+        return FeedbackMemory(self.current(include_vectors))
 
 
 # --------------------------------------------------------------------------- #

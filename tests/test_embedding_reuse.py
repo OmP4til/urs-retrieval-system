@@ -331,6 +331,16 @@ def test_the_meaning_checks_still_apply_when_scoring_from_vectors():
     assert opposite < plain                          # identical vectors, but "manual" vs "automatic"
 
 
+def test_requirements_that_differ_only_in_a_decimal_point_are_not_duplicates():
+    key = PostgresVectorStoreGemini._requirement_key
+    # Both can be in one document ("1.5 bar" for one test, "15 bar" for another). Treating them
+    # as the same requirement stored the first and silently dropped the second.
+    assert key("The design pressure shall be 1.5 bar.") != key("The design pressure shall be 15 bar.")
+    assert key("Flow 2,5 L/min") != key("Flow 25 L/min")
+    # What really is a duplicate still folds together.
+    assert key("The  Vessel shall be CLOSED.") == key("the vessel shall be closed")
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     failed = 0

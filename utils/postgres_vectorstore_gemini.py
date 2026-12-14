@@ -13,6 +13,7 @@ from psycopg2.extras import Json, execute_values
 from dotenv import load_dotenv
 
 from utils.embedding_model import get_embedding_model
+from utils.feedback import requirement_key
 from utils.similarity import calibrate_from_distance, normalise_for_embedding
 from datetime import datetime
 
@@ -65,8 +66,14 @@ class PostgresVectorStoreGemini:
     
     @staticmethod
     def _requirement_key(text: str) -> str:
-        """Normalised form used to recognise a requirement already stored."""
-        return re.sub(r'\W+', '', (text or '').lower())
+        """
+        Normalised form used to recognise a requirement already stored.
+
+        The same rule reviewers' verdicts use, which keeps a decimal point: "1.5 bar" and
+        "15 bar" are different requirements, and treating them as one dropped the second from
+        a document that listed both.
+        """
+        return requirement_key(text)
 
     def _existing_requirement_keys(self, cur, document_name: str) -> set:
         """

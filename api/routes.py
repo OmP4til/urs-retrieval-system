@@ -273,7 +273,9 @@ async def save_feedback(request: Request, document_id: int, body: schemas.Feedba
 async def feedback_summary(request: Request):
     """How much reviewers have taught the system, and the accept threshold now in use."""
     from config import HISTORICAL_MATCH_THRESHOLD
-    memory = await run_in_threadpool(_services(request).feedback.load_memory)
+    # Counts and the threshold need no vectors, which are most of what a verdict weighs.
+    memory = await run_in_threadpool(
+        lambda: _services(request).feedback.load_memory(include_vectors=False))
     return memory.summary(HISTORICAL_MATCH_THRESHOLD)
 
 
