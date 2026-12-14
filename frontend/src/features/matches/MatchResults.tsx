@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { useDeferredValue, useMemo, useState } from 'react'
 
 import { matchDocument, type MatchResult } from '@/api'
 import { Button, ErrorBanner, Metric, Notice } from '@/components/ui'
@@ -9,9 +9,11 @@ import { sortBySimilarity } from '@/lib/sort'
 
 import { AuthorField } from './AuthorField'
 import { allResultsCsv, csvFileName, tableCsv } from './exportCsv'
+import { filterRows, indexRows, type IndexedRow } from './filterRows'
 import { LearningNote } from './LearningNote'
 import { LiveBadge } from './LiveBadge'
 import styles from './MatchResults.module.css'
+import { ResultFinder } from './ResultFinder'
 import { ResultTable } from './ResultTable'
 import { TABLE_ORDER, TABLES, type TableId } from './tableSpecs'
 import { useAuthorName } from './useAuthorName'
@@ -46,6 +48,36 @@ export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
   const documentName = result.document.name
   const lookup = (row: MatchResult['deviation'][number]) => responses.get(row.requirement_id)?.text
 
+  // The search narrows what is shown; the downloads below always hold the whole table.
+  const [query, setQuery] = useState('')
+  const everything = useMemo<Record<TableId, readonly IndexedRow[]>>(
+    () => ({
+      deviation: indexRows(sorted.deviation),
+      historical: indexRows(sorted.historical),
+      no_match: indexRows(sorted.no_match),
+    }),
+    [sorted],
+  )
+  // Typing stays instant; the tables catch up a moment later. Going from a few rows back to
+  // several hundred mounts a lot of cells, which would otherwise stall the box.
+  const deferredQuery = useDeferredValue(query)
+  const searching = deferredQuery.trim() !== ''
+  const getResponse = responses.get
+  const visible = useMemo(() => {
+    if (!searching) return everything
+    const find = (row: MatchResult['deviation'][number]) => getResponse(row.requirement_id)?.text
+    return {
+      deviation: filterRows(everything.deviation, TABLES.deviation, deferredQuery, find),
+      historical: filterRows(everything.historical, TABLES.historical, deferredQuery, find),
+      no_match: filterRows(everything.no_match, TABLES.no_match, deferredQuery, find),
+    }
+  }, [searching, everything, deferredQuery, getResponse])
+  const shown = {
+    deviation: visible.deviation.length,
+    historical: visible.historical.length,
+    no_match: visible.no_match.length,
+  }
+
   return (
     <div>
       <div className={styles.metrics}>
@@ -77,16 +109,26 @@ export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
       {result.learning ? <LearningNote learning={result.learning} /> : null}
 
       <div className={styles.collab}>
-        {result.document.id === null ? (
+        {documentId === null ? (
           <Notice tone="warning">
             This result is not tied to a stored document, so responses cannot be saved. Download the
             CSV instead.
           </Notice>
         ) : (
           <>
+            {/* Both how-to notes in one box, side by side where there is room. */}
             <Notice>
-              Responses are saved as you type and shared with everyone viewing this document. If two
-              people edit the same one, you choose which to keep.
+              <ul className={styles.tips}>
+                <li>
+                  Responses are saved as you type and shared with everyone viewing this document. If
+                  two people edit the same one, you choose which to keep.
+                </li>
+                <li>
+                  Mark a match <strong>Correct</strong> or <strong>Wrong</strong> and the system
+                  remembers it for this requirement and any near-identical one, in every document.
+                  Tick several rows to mark them together.
+                </li>
+              </ul>
             </Notice>
             <div className={styles.toolbar}>
               <AuthorField value={author} onChange={setAuthor} />
@@ -94,13 +136,6 @@ export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
             </div>
           </>
         )}
-        {documentId !== null ? (
-          <Notice>
-            Mark a match <strong>Correct</strong> or <strong>Wrong</strong> and the system remembers
-            it for this requirement and any near-identical one, in every document. Tick several rows
-            to mark them together.
-          </Notice>
-        ) : null}
         {feedback.savedCount > 0 && documentId !== null ? (
           <Notice tone="success">
             {pluralize(feedback.savedCount, 'verdict')} saved. They apply the next time this
@@ -141,11 +176,23 @@ export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
         ) : null}
       </div>
 
+      <ResultFinder
+        query={query}
+        onQueryChange={setQuery}
+        shown={shown}
+        totals={{
+          deviation: sorted.deviation.length,
+          historical: sorted.historical.length,
+          no_match: sorted.no_match.length,
+        }}
+      />
+
       {TABLE_ORDER.map((tableId) => (
         <ResultTable
           key={tableId}
           spec={TABLES[tableId]}
-          rows={sorted[tableId]}
+          entries={visible[tableId]}
+          total={sorted[tableId].length}
           responses={responses}
           feedback={feedback}
           onDownload={() =>

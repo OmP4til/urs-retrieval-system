@@ -605,3 +605,136 @@ describe('exports', () => {
     expect(csv).toContain('Historical answer')
   })
 })
+
+describe('searching the results', () => {
+  it('narrows all three tables and says how many are left', async () => {
+    const user = userEvent.setup()
+    renderResults()
+
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Search all three tables' }),
+      'historical',
+    )
+
+    expect(screen.getByText('Showing 3 of 6 requirements.')).toBeInTheDocument()
+    expect(screen.getByText('Strong historical one.')).toBeInTheDocument()
+    expect(screen.queryByText('Loading device shall lift the bin.')).not.toBeInTheDocument()
+    expect(screen.getByText('0 of 1 requirement')).toBeInTheDocument()
+    // The Deviation List and the No Match table hold nothing that says "historical".
+    expect(screen.getAllByText('No requirement in this table matches the search')).toHaveLength(2)
+  })
+
+  it('needs every word, so a longer search finds fewer rows', async () => {
+    const user = userEvent.setup()
+    renderResults()
+    const box = screen.getByRole('searchbox', { name: 'Search all three tables' })
+
+    await user.type(box, 'historical strong')
+    expect(screen.getByText('Showing 1 of 6 requirements.')).toBeInTheDocument()
+  })
+
+  it('says so when nothing matches, and Clear search brings every row back', async () => {
+    const user = userEvent.setup()
+    renderResults()
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search all three tables' }), 'zzzz')
+    expect(screen.getByText('No requirement matches that search.')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(screen.getByText('Loading device shall lift the bin.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Clear search' })).not.toBeInTheDocument()
+  })
+
+  it('still downloads the whole table while a search is on', async () => {
+    const user = userEvent.setup()
+    renderResults()
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search all three tables' }), 'strong')
+    await user.click(screen.getByRole('button', { name: 'Download Historical Matches as CSV' }))
+
+    const csv = String(downloadCsv.mock.calls[0]?.[1])
+    expect(csv).toContain('Weak historical one.')
+    expect(csv).toContain('Strong historical one.')
+  })
+
+  it('keeps what a reviewer is typing in a row while the search changes', async () => {
+    const user = userEvent.setup()
+    // A save that never finishes, so only the text in the box itself can survive.
+    api.saveResponse.mockReturnValue(new Promise(() => undefined))
+    renderResults()
+    await loaded()
+
+    // The second row: with a search on it becomes the first row on screen.
+    const box = boxesIn('No Match')[1]
+    if (!box) throw new Error('no response box')
+    await user.type(box, 'draft answer')
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search all three tables' }), 'unmatched')
+
+    expect(within(tableFor('No Match')).getByDisplayValue('draft answer')).toBeInTheDocument()
+  })
+})
+
+describe('jumping between the tables', () => {
+  it('scrolls to the table whose button was pressed', async () => {
+    const user = userEvent.setup()
+    const scrollIntoView = vi.fn()
+    window.HTMLElement.prototype.scrollIntoView = scrollIntoView
+    renderResults()
+
+    await user.click(
+      within(screen.getByRole('navigation', { name: 'Jump to a table' })).getByRole('button', {
+        name: /No Match/,
+      }),
+    )
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(document.getElementById('table-no_match')).toHaveFocus()
+  })
+})
+
+describe('details of the search bar', () => {
+  it('puts focus back in the search box when it is cleared', async () => {
+    const user = userEvent.setup()
+    renderResults()
+    const box = screen.getByRole('searchbox', { name: 'Search all three tables' })
+
+    await user.type(box, 'zzzz')
+    await user.click(screen.getByRole('button', { name: 'Clear search' }))
+
+    expect(box).toHaveFocus()
+    expect(box).toHaveValue('')
+  })
+
+  it('leaves ticks on hidden rows alone when marking the visible ones', async () => {
+    const user = userEvent.setup()
+    api.saveFeedback.mockResolvedValue([])
+    renderResults()
+    await waitFor(() => expect(api.listFeedback).toHaveBeenCalled())
+
+    // Tick two historical rows, then search so that only one of them stays on screen.
+    const historical = tableFor('Historical Matches')
+    await waitFor(() =>
+      expect(
+        within(historical).getByRole('checkbox', { name: /Select: Strong historical one/ }),
+      ).toBeEnabled(),
+    )
+    await user.click(
+      within(historical).getByRole('checkbox', { name: /Select: Strong historical/ }),
+    )
+    await user.click(within(historical).getByRole('checkbox', { name: /Select: Weak historical/ }))
+    await user.type(screen.getByRole('searchbox', { name: 'Search all three tables' }), 'strong')
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Clear selection' }))
+    await user.clear(screen.getByRole('searchbox', { name: 'Search all three tables' }))
+
+    // The weak row, hidden at the time, is still ticked.
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+    expect(
+      within(tableFor('Historical Matches')).getByRole('checkbox', {
+        name: /Select: Weak historical/,
+      }),
+    ).toBeChecked()
+  })
+})

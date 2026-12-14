@@ -1,4 +1,4 @@
-import { Card, ErrorBanner, Metric, Notice, Spinner } from '@/components/ui'
+import { Card, ErrorBanner, Metric, Notice, Skeleton } from '@/components/ui'
 
 import styles from './MasterDatabaseCard.module.css'
 import { useMasterDatabase } from './useMasterDatabase'
@@ -14,7 +14,7 @@ export function MasterDatabaseCard() {
         it does not answer is searched for in the documents below.
       </p>
 
-      {master.isPending ? <Spinner label="Loading the master database" /> : null}
+      {master.isPending ? <Skeleton label="Loading the master database" rows={1} /> : null}
 
       {master.isError ? (
         <ErrorBanner title="Could not load the master database">{master.error.message}</ErrorBanner>

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import { Button, EmptyState, ErrorBanner, Spinner } from '@/components/ui'
+import { Button, EmptyState, ErrorBanner, Skeleton } from '@/components/ui'
 import { pluralize } from '@/lib/format'
 
 import { RequirementItem } from './RequirementItem'
@@ -24,7 +24,7 @@ export function RequirementList({ documentId }: { documentId: number }) {
         Show only requirements with comments
       </label>
 
-      {query.isPending ? <Spinner label="Loading requirements" /> : null}
+      {query.isPending ? <Skeleton label="Loading requirements" rows={6} /> : null}
 
       {query.isError ? (
         <ErrorBanner

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { Button, Card, EmptyState, ErrorBanner, Spinner } from '@/components/ui'
+import { Button, Card, EmptyState, ErrorBanner, Skeleton } from '@/components/ui'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { pluralize } from '@/lib/format'
 
@@ -33,7 +33,7 @@ export function DocumentsPage() {
 
       <MasterDatabaseCard />
 
-      {documents.isPending ? <Spinner label="Loading documents" /> : null}
+      {documents.isPending ? <Skeleton label="Loading documents" rows={6} /> : null}
 
       {documents.isError ? (
         <ErrorBanner

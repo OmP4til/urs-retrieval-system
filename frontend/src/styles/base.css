@@ -8,6 +8,14 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
+/* The results page pins a search bar to the top; this keeps a focused field or a jumped-to table
+   from landing underneath it. Where the bar scrolls with the page (small screens) there is none. */
+@media (min-width: 701px) {
+  html {
+    scroll-padding-top: 9rem;
+  }
+}
+
 body {
   margin: 0;
   background: var(--white);

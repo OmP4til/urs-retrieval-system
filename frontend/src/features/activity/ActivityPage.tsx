@@ -8,7 +8,7 @@ import {
   Card,
   EmptyState,
   ErrorBanner,
-  Spinner,
+  Skeleton,
   StatusPill,
 } from '@/components/ui'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
@@ -35,7 +35,7 @@ export function ActivityPage() {
         </p>
       </div>
 
-      {jobs.isPending ? <Spinner label="Loading recent activity" /> : null}
+      {jobs.isPending ? <Skeleton label="Loading recent activity" rows={6} /> : null}
 
       {jobs.isError ? (
         <ErrorBanner

@@ -1,0 +1,107 @@
+/* Stays at the top of the page while a reviewer works down a result of several hundred rows. */
+.finder {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-4);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--grey-4);
+  background: var(--white);
+}
+
+.search {
+  display: flex;
+  flex: 1 1 22rem;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--grey-3);
+  border-radius: var(--radius-md);
+}
+
+.jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Each button wears the colour of the table it goes to, as the metric above it does. */
+.red {
+  --accent: var(--red);
+}
+
+.green {
+  --accent: var(--green);
+}
+
+.blue {
+  --accent: var(--blue);
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.25rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--grey-3);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+  color: var(--ink);
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+
+.link:hover {
+  border-color: var(--accent);
+  background: var(--wash);
+}
+
+.name {
+  font-weight: 600;
+}
+
+.count {
+  color: var(--grey-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.summary {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--grey-1);
+  font-size: 0.86rem;
+}
+
+/* Kept in the page, not hidden, so a screen reader announces it when text arrives; it takes no
+   room while empty. */
+.summary:empty {
+  margin-top: calc(var(--space-2) * -1);
+}
+
+@media (pointer: coarse) {
+  .link {
+    min-height: 44px;
+  }
+}
+
+/* Wrapped onto several lines on a phone the bar would cover a fifth of the screen, so there it
+   scrolls with the page. */
+@media (max-width: 700px) {
+  .finder {
+    position: static;
+  }
+}

@@ -46,6 +46,8 @@
   --radius-md: 8px;
   --radius-pill: 999px;
 
-  --content-width: 1400px;
+  /* Wide enough that a 1920 px screen is used, not left as two empty gutters; the results tables
+     have seven columns and need the room. */
+  --content-width: 1840px;
   --focus-ring: 0 0 0 3px rgb(227 6 19 / 35%);
 }

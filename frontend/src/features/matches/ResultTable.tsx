@@ -5,15 +5,19 @@ import { Button, EmptyState } from '@/components/ui'
 import { cx } from '@/lib/cx'
 import { pluralize } from '@/lib/format'
 
+import type { IndexedRow } from './filterRows'
 import { ResultRow } from './ResultRow'
 import styles from './ResultTable.module.css'
-import { VERDICT_AFTER, type TableSpec } from './tableSpecs'
+import { tableAnchor, VERDICT_AFTER, type TableSpec } from './tableSpecs'
 import { isJudgeable, type Feedback } from './useFeedback'
 import type { Responses } from './useResponses'
 
 interface ResultTableProps {
   spec: TableSpec
-  rows: readonly MatchRow[]
+  /** The rows to show: all of the table's, or those that match the search. */
+  entries: readonly IndexedRow[]
+  /** How many rows the table holds before any search. */
+  total: number
   responses: Responses
   feedback: Feedback
   onDownload: () => void
@@ -24,8 +28,16 @@ interface ResultTableProps {
  * The two tables that hold matches also let a reviewer mark a match correct or wrong, one at a
  * time or several at once by ticking rows.
  */
-export function ResultTable({ spec, rows, responses, feedback, onDownload }: ResultTableProps) {
+export function ResultTable({
+  spec,
+  entries,
+  total,
+  responses,
+  feedback,
+  onDownload,
+}: ResultTableProps) {
   const headingId = useId()
+  const rows = useMemo(() => entries.map((entry) => entry.row), [entries])
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set())
 
   const judgeableIds = useMemo(
@@ -55,16 +67,24 @@ export function ResultTable({ spec, rows, responses, feedback, onDownload }: Res
     },
     [mark],
   )
+  // Ticks on rows a search is hiding are left alone: "N selected" counts only what is on screen.
+  const unselect = (ids: ReadonlySet<number>) =>
+    setSelected((current) => new Set([...current].filter((id) => !ids.has(id))))
   const markChosen = (verdict: Parameters<Feedback['mark']>[1]) => {
     markRows(
       rows.filter((row) => row.requirement_id !== null && chosen.has(row.requirement_id)),
       verdict,
     )
-    setSelected(new Set())
+    unselect(chosen)
   }
 
   return (
-    <section className={cx(styles.section, styles[spec.accent])} aria-labelledby={headingId}>
+    <section
+      id={tableAnchor(spec.id)}
+      tabIndex={-1}
+      className={cx(styles.section, styles[spec.accent])}
+      aria-labelledby={headingId}
+    >
       <div className={styles.head}>
         <span className={styles.number} aria-hidden="true">
           {spec.number}
@@ -75,11 +95,17 @@ export function ResultTable({ spec, rows, responses, feedback, onDownload }: Res
           </h3>
           <p className={styles.subtitle}>{spec.subtitle}</p>
         </div>
-        <span className={styles.count}>{pluralize(rows.length, 'requirement')}</span>
+        <span className={styles.count}>
+          {rows.length === total
+            ? pluralize(total, 'requirement')
+            : `${rows.length.toLocaleString('en-US')} of ${pluralize(total, 'requirement')}`}
+        </span>
       </div>
 
-      {rows.length === 0 ? (
+      {total === 0 ? (
         <EmptyState title={spec.emptyMessage} />
+      ) : rows.length === 0 ? (
+        <EmptyState title="No requirement in this table matches the search" />
       ) : (
         <>
           {spec.judge && chosen.size > 0 ? (
@@ -91,7 +117,7 @@ export function ResultTable({ spec, rows, responses, feedback, onDownload }: Res
               <span>{chosen.size} selected</span>
               <Button onClick={() => markChosen('correct')}>Mark selected correct</Button>
               <Button onClick={() => markChosen('incorrect')}>Mark selected wrong</Button>
-              <Button variant="ghost" onClick={() => setSelected(new Set())}>
+              <Button variant="ghost" onClick={() => unselect(chosen)}>
                 Clear selection
               </Button>
             </div>
@@ -115,7 +141,9 @@ export function ResultTable({ spec, rows, responses, feedback, onDownload }: Res
                         disabled={!feedback.canJudge || judgeableIds.length === 0}
                         aria-label={`Select every row in ${spec.title}`}
                         onChange={(event) =>
-                          setSelected(event.target.checked ? new Set(judgeableIds) : new Set())
+                          event.target.checked
+                            ? setSelected((current) => new Set([...current, ...judgeableIds]))
+                            : unselect(new Set(judgeableIds))
                         }
                       />
                     </th>
@@ -136,7 +164,7 @@ export function ResultTable({ spec, rows, responses, feedback, onDownload }: Res
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row, index) => (
+                {entries.map(({ row, index }) => (
                   <ResultRow
                     key={`${index}|${row.requirement}`}
                     spec={spec}

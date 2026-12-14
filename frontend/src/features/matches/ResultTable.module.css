@@ -1,5 +1,17 @@
 .section {
   margin-top: var(--space-6);
+  /* Room for the search bar that sticks to the top, so a jump lands below it. */
+  scroll-margin-top: 9rem;
+}
+
+@media (max-width: 700px) {
+  .section {
+    scroll-margin-top: var(--space-4);
+  }
+}
+
+.section:focus {
+  outline: none;
 }
 
 /* Each table carries the accent of its matching metric, so the count at the top and
@@ -95,6 +107,13 @@
   text-align: left;
   white-space: nowrap;
   z-index: 1;
+}
+
+/* Row under the pointer, so a reviewer reading across a wide table does not lose their line. */
+@media (hover: hover) {
+  .table tbody tr:hover td {
+    background: var(--wash);
+  }
 }
 
 .cell {

@@ -169,6 +169,11 @@ export const TABLES: Record<TableId, TableSpec> = {
 /** The column the verdict buttons sit beside: the match they pass judgement on. */
 export const VERDICT_AFTER = 'matched'
 
+/** The id of a table's section, so the jump buttons and the table agree. */
+export function tableAnchor(id: TableId): string {
+  return `table-${id}`
+}
+
 export const TABLE_ORDER: readonly TableId[] = ['deviation', 'historical', 'no_match']
 
 export function responseColumn(spec: TableSpec): Column | undefined {
