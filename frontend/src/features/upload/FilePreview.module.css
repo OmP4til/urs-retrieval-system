@@ -48,3 +48,16 @@
 .pages[hidden] {
   display: none;
 }
+
+.tools {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* The drawn pages. docx-preview centres its pages in a flex column, and a page wider than the box
+   then runs off the left edge where it cannot be scrolled to: "safe" keeps the left edge reachable
+   at actual size. At fit-to-width the zoom brings every page inside the box. */
+.pages :global(.docx-wrapper) {
+  align-items: safe center;
+  zoom: var(--page-scale, 1);
+}

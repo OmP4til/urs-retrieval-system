@@ -33,7 +33,11 @@ export function FilePreview({ source }: { source: PreviewSource | null }) {
       </div>
 
       {kind === 'pdf' && url ? (
-        <iframe className={styles.frame} src={url} title={`Preview of ${file.name}`} />
+        <iframe
+          className={styles.frame}
+          src={`${url}#view=FitH`}
+          title={`Preview of ${file.name}`}
+        />
       ) : null}
 
       {kind === 'docx' && file.size <= MAX_DOCX_PREVIEW_BYTES ? <DocxView file={file} /> : null}

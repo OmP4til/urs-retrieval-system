@@ -79,4 +79,60 @@ describe('UploadForm', () => {
     expect(screen.getByRole('checkbox', { name: /Force reprocess/ })).toBeDisabled()
     screen.getAllByRole('radio').forEach((radio) => expect(radio).toBeDisabled())
   })
+
+  it('lets a wrongly chosen file be removed, which blocks the upload again', async () => {
+    const onFileChange = vi.fn()
+    const { onSubmit, user, fileInput } = setup({ onFileChange })
+    expect(screen.queryByRole('button', { name: 'Remove file' })).toBeNull()
+
+    await user.upload(fileInput(), new File(['x'], 'WrongOne.docx'))
+    expect(screen.getByText('WrongOne.docx')).toBeInTheDocument()
+    expect(onFileChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name: 'WrongOne.docx' }),
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Remove file' }))
+
+    expect(screen.queryByText('WrongOne.docx')).toBeNull()
+    expect(screen.getByText(/Drag a document here/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove file' })).toBeNull()
+    expect(onFileChange).toHaveBeenLastCalledWith(null)
+    expect(screen.getByRole('button', { name: 'Upload and process' })).toBeDisabled()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('accepts the same file again after it was removed', async () => {
+    const { onSubmit, user, fileInput } = setup()
+    const wrong = new File(['x'], 'Spec.docx')
+
+    await user.upload(fileInput(), wrong)
+    await user.click(screen.getByRole('button', { name: 'Remove file' }))
+    // The picker is a fresh one with nothing remembered, so the same file is reported again.
+    await user.upload(fileInput(), wrong)
+    await user.click(screen.getByRole('button', { name: 'Upload and process' }))
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the keyboard on the file picker after the button it was on is gone', async () => {
+    const { user, fileInput } = setup()
+    await user.upload(fileInput(), docx())
+    await user.click(screen.getByRole('button', { name: 'Remove file' }))
+    expect(fileInput()).toHaveFocus()
+  })
+
+  it('cannot remove the file while it is being uploaded', async () => {
+    const user = userEvent.setup({ applyAccept: true })
+    const tree = (isSubmitting: boolean) => (
+      <MemoryRouter>
+        <UploadForm onSubmit={vi.fn()} isSubmitting={isSubmitting} />
+      </MemoryRouter>
+    )
+    const { rerender } = render(tree(false))
+    await user.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, docx())
+    expect(screen.getByRole('button', { name: 'Remove file' })).toBeEnabled()
+
+    rerender(tree(true))
+    expect(screen.getByRole('button', { name: 'Remove file' })).toBeDisabled()
+  })
 })

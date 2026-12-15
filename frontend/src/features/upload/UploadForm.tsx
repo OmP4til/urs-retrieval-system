@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 
 import type { Mode } from '@/api'
 import { Button, ErrorBanner } from '@/components/ui'
@@ -32,10 +33,25 @@ export function UploadForm({
   const [file, setFile] = useState<File | null>(null)
   const [mode, setMode] = useState<Mode>('match')
   const [force, setForce] = useState(false)
+  // Changing this starts the file picker afresh. A picker that has already held a file will not
+  // report the very same file chosen again, which is exactly what someone who removed a wrong
+  // file and then changes their mind would do.
+  const [pickerKey, setPickerKey] = useState(0)
+  const form = useRef<HTMLFormElement>(null)
 
   function chooseFile(next: File | null) {
     setFile(next)
     onFileChange?.(next)
+  }
+
+  function removeFile() {
+    flushSync(() => {
+      chooseFile(null)
+      setPickerKey((key) => key + 1)
+    })
+    // The button that was just pressed has gone; put the keyboard back on the picker instead of
+    // dropping it at the top of the page.
+    form.current?.querySelector<HTMLInputElement>('input[type=file]')?.focus()
   }
 
   // Derived from the file, not stored: it can never disagree with it.
@@ -48,8 +64,17 @@ export function UploadForm({
   }
 
   return (
-    <form className={styles.form} onSubmit={handleSubmit} noValidate>
-      <FileDropzone file={file} onFile={chooseFile} disabled={isSubmitting} />
+    <form ref={form} className={styles.form} onSubmit={handleSubmit} noValidate>
+      <div className={styles.picker}>
+        <FileDropzone key={pickerKey} file={file} onFile={chooseFile} disabled={isSubmitting} />
+        {file ? (
+          <div className={styles.remove}>
+            <Button variant="ghost" onClick={removeFile} disabled={isSubmitting}>
+              Remove file
+            </Button>
+          </div>
+        ) : null}
+      </div>
       {fileProblem ? (
         <ErrorBanner title="This file cannot be uploaded">{fileProblem}</ErrorBanner>
       ) : null}

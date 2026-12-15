@@ -27,7 +27,7 @@ describe('FilePreview', () => {
   it('opens a PDF in a framed viewer, titled with the file name', () => {
     render(<FilePreview source={{ file: file('URS.pdf'), url: 'blob:abc' }} />)
     const frame = screen.getByTitle('Preview of URS.pdf')
-    expect(frame).toHaveAttribute('src', 'blob:abc')
+    expect(frame).toHaveAttribute('src', 'blob:abc#view=FitH')
     expect(screen.getByText('URS.pdf')).toBeInTheDocument()
   })
 
