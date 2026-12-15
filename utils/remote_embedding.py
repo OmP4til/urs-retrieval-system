@@ -32,6 +32,19 @@ class RemoteEmbeddingError(RuntimeError):
     """The server could not be reached, refused the request, or answered nonsense."""
 
 
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    """
+    Never follow a redirect. urllib would carry the Authorization header to wherever the
+    redirect points, which could hand the token to another server, and the embedding server
+    never redirects, so a redirect means something else is on that address.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirects)
+
 class RemoteEmbeddingClient:
     def __init__(self, url: str, token: str, timeout: float = 300.0, chunk: int = CHUNK):
         parsed = urlparse(url)
@@ -64,11 +77,22 @@ class RemoteEmbeddingClient:
             request = urllib.request.Request(self.url + path, data=data, headers=headers,
                                              method="POST" if payload is not None else "GET")
             try:
-                with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                    return json.loads(response.read().decode("utf-8"))
+                with _opener.open(request, timeout=self.timeout) as response:
+                    body = response.read().decode("utf-8", errors="replace")
+                try:
+                    return json.loads(body)
+                except ValueError:
+                    raise RemoteEmbeddingError(
+                        f"{self.url}{path} did not answer with JSON, so it is probably not the "
+                        f"embedding server.") from None
             except urllib.error.HTTPError as exc:                 # the server answered: do not retry
                 if exc.code == 401:
                     raise RemoteEmbeddingError("The embedding server refused the token.") from None
+                if 300 <= exc.code < 400:
+                    raise RemoteEmbeddingError(
+                        f"{self.url}{path} redirected to {exc.headers.get('Location', 'somewhere else')}. "
+                        f"The embedding server never redirects, so another program is using that "
+                        f"address and port.") from None
                 detail = exc.read().decode("utf-8", errors="replace")[:300]
                 raise RemoteEmbeddingError(f"The embedding server answered {exc.code}: {detail}") from None
             except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:

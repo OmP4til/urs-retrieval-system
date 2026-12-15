@@ -262,6 +262,82 @@ def test_a_refusal_is_not_retried():
         assert calls == ["/embed"]
 
 
+class Stub:
+    """A web server that is not the embedding server. ``answer(handler)`` replies; ``requests`` records them."""
+
+    def __init__(self, answer):
+        import http.server
+        self.requests = []
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def _handle(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                if length:
+                    self.rfile.read(length)
+                outer.requests.append((self.command, self.path, self.headers.get("Authorization")))
+                answer(self)
+
+            do_GET = do_POST = _handle
+
+            def log_message(self, *args):
+                pass
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def redirect_to(location):
+    def answer(handler):
+        handler.send_response(303)
+        handler.send_header("Location", location)
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+    return answer
+
+
+def test_a_redirect_is_an_error_and_the_token_never_follows_it():
+    """Another program on the port that redirects to a login page, and a redirect to another host."""
+    with Stub(lambda h: (h.send_response(200), h.send_header("Content-Length", "0"), h.end_headers())) as elsewhere:
+        with Stub(redirect_to(elsewhere.url + "/collect")) as other:
+            client = RemoteEmbeddingClient(other.url, TOKEN, timeout=5)
+            for call in (client.health, lambda: client.encode(["secret text"])):
+                try:
+                    call()
+                except RemoteEmbeddingError as exc:
+                    assert "redirected" in str(exc) and "another program" in str(exc) and TOKEN not in str(exc)
+                else:
+                    raise AssertionError("a redirect was followed")
+            assert len(other.requests) == 2          # one try each, no retries
+            assert elsewhere.requests == []          # the token was not carried to the other server
+
+
+def test_an_answer_that_is_not_json_is_a_clear_error():
+    def page(handler):
+        body = b"<html>Please log in</html>"
+        handler.send_response(200)
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+
+    with Stub(page) as stub:
+        try:
+            RemoteEmbeddingClient(stub.url, TOKEN, timeout=5).health()
+        except RemoteEmbeddingError as exc:
+            assert "not the embedding server" in str(exc)
+        else:
+            raise AssertionError("an HTML page was accepted")
+
+
 def test_the_client_wants_an_address_and_a_token():
     for url, token in [("", TOKEN), ("192.168.1.2:8001", TOKEN), ("ftp://host", TOKEN), ("http://host:1", "")]:
         try:

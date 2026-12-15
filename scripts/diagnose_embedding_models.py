@@ -92,22 +92,27 @@ def twin_metrics(scores: np.ndarray, twin_pairs: Sequence[Tuple[int, int]],
     For each twin pair, both ways round: is the twin ranked first, and how far ahead of the best row
     that is *not* a twin (a different requirement) is it? ``scores`` is cross-document.
     """
-    first, gaps, gaps_z = 0, [], []
+    first, gaps, gaps_z, misses = 0, [], [], []
     for a, b in twin_pairs:
         for query, twin in ((a, b), (b, a)):
             row = scores[query]
             finite = row[np.isfinite(row)]
+            same = [j for j in range(len(keys)) if keys[j] == keys[query]]
             impostor = row.copy()
-            impostor[[j for j in range(len(keys)) if keys[j] == keys[query]]] = -np.inf
+            impostor[same] = -np.inf
             gap = float(row[twin] - impostor.max())
-            first += int(int(np.argmax(row)) in {j for j in range(len(keys)) if keys[j] == keys[query]})
+            if int(np.argmax(row)) in same:
+                first += 1
+            else:
+                misses.append((query, twin, int(np.argmax(row))))
             gaps.append(gap)
             gaps_z.append(gap / float(finite.std()) if finite.size > 1 and finite.std() > 0 else 0.0)
     n = len(gaps)
     return {"queries": n, "first": first / n if n else 0.0,
             "gap": statistics.median(gaps) if gaps else 0.0,
             "gap_z": statistics.median(gaps_z) if gaps_z else 0.0,
-            "worst_gap": min(gaps) if gaps else 0.0}
+            "worst_gap": min(gaps) if gaps else 0.0,
+            "misses": misses}
 
 
 def top_picks(scores: np.ndarray, queries: Sequence[int]) -> Dict[int, int]:
@@ -155,11 +160,22 @@ def report_check(args) -> None:
 
 
 def embed_all(client: RemoteEmbeddingClient, texts: List[str], prompt: str, dimensions: Optional[int],
-              label: str) -> np.ndarray:
+              label: str, cache: Optional[Path] = None) -> np.ndarray:
+    """Vectors from the server; with ``cache``, a repeat run on the same texts sends nothing."""
+    import hashlib
+    fingerprint = hashlib.sha256("\x00".join([prompt, str(dimensions), client.model_name or "", *texts])
+                                 .encode("utf-8")).hexdigest()
+    if cache is not None and cache.exists():
+        with np.load(cache) as saved:
+            if str(saved["fingerprint"]) == fingerprint:
+                print(f"  {label}: reused from {cache.name}")
+                return saved["vectors"]
     started = time.perf_counter()
     vectors = client.encode(texts, prompt=prompt, dimensions=dimensions)
     seconds = time.perf_counter() - started
     print(f"  {label}: {len(texts)} texts in {seconds:.0f} s ({len(texts) / seconds:.1f} texts/s)")
+    if cache is not None:
+        np.savez(cache, fingerprint=fingerprint, vectors=vectors)     # numbers only, no requirement text
     return vectors
 
 
@@ -173,8 +189,11 @@ def report_compare(args) -> None:
     dimensions = args.dimensions or None
 
     print("Embedding every requirement with the server:")
-    as_document = embed_all(client, prepared, "", dimensions, "as documents (no instruction)")
-    as_query = embed_all(client, prepared, INSTRUCTION, dimensions, "as queries (with instruction)")
+    cache = Path(args.cache) if args.cache else None
+    as_document = embed_all(client, prepared, "", dimensions, "as documents (no instruction)",
+                            cache.with_name(cache.stem + "-documents.npz") if cache else None)
+    as_query = embed_all(client, prepared, INSTRUCTION, dimensions, "as queries (with instruction)",
+                         cache.with_name(cache.stem + "-queries.npz") if cache else None)
     model = client.model_name or "server model"
 
     plain = cross_document_scores(as_document @ as_document.T, docs)
@@ -197,6 +216,14 @@ def report_compare(args) -> None:
         m = twin_metrics(scores, pairs, keys)
         print(f"  {name:<46}{m['first']:>15.0%}{m['gap']:>12.3f}{m['gap_z']:>12.1f}{m['worst_gap']:>11.3f}")
     print("  (gap = twin's score minus the best row that is a different requirement; bigger is safer)")
+    for name, scores in models:
+        misses = twin_metrics(scores, pairs, keys)["misses"][:args.show]
+        if misses:
+            print(f"\n  Twins {name} did not rank first:")
+            for query, twin, chosen in misses:
+                print(f"    requirement: {texts[query][:150]!r}\n    its twin:    {texts[twin][:150]!r}"
+                      f"\n    picked:      {texts[chosen][:150]!r} ({float(scores[query, chosen]):.2f} vs "
+                      f"twin {float(scores[query, twin]):.2f})")
 
     # Picks: what each model would choose for the same requirements.
     rng = random.Random(args.seed)
@@ -217,15 +244,17 @@ def report_compare(args) -> None:
         ok = sum(same_facts(texts[q], texts[chosen[q]]) for q in queries)
         print(f"    {name:<46}{ok / len(queries):>6.1%}")
 
-    chosen = picks[2]
-    different = sorted(agreement(picks[0], chosen, keys),
+    index = 1 if args.variant == "plain" else 2
+    chosen, other_scores = picks[index], models[index][1]
+    different = sorted((q for q in agreement(picks[0], chosen, keys) if q in set(visible)),
                        key=lambda q: -float(e5_scores[q, picks[0][q]]))[:args.show]
-    print(f"\nDISAGREEMENTS, {models[2][0]} against {base_name}, strongest e5 score first. Read these:")
+    print(f"\nDISAGREEMENTS where e5 shows a match, {models[index][0]} against {base_name}, "
+          f"strongest e5 score first. Read these:")
     for q in different:
         e5_pick, other_pick = picks[0][q], chosen[q]
         print(f"\n  requirement: {texts[q][:200]!r}")
         print(f"    e5   ({calibrate(float(e5_scores[q, e5_pick])):.2f}): {texts[e5_pick][:200]!r}")
-        print(f"    qwen ({float(instruct[q, other_pick]):.2f} cosine): {texts[other_pick][:200]!r}")
+        print(f"    qwen ({float(other_scores[q, other_pick]):.2f} cosine): {texts[other_pick][:200]!r}")
 
 
 def main() -> None:
@@ -240,6 +269,10 @@ def main() -> None:
     compare.add_argument("--queries", type=int, default=400, help="requirements sampled for the picks report")
     compare.add_argument("--show", type=int, default=12, help="disagreements to print")
     compare.add_argument("--seed", type=int, default=1)
+    compare.add_argument("--variant", choices=["plain", "instruct"], default="plain",
+                         help="which way of using the server's model to list disagreements for (plain is "
+                              "the fair one for requirement-to-requirement matching)")
+    compare.add_argument("--cache", help="save the server's vectors here (numbers only), reuse them next run")
     args = parser.parse_args()
     {"check": report_check, "compare": report_compare}[args.report](args)
 
