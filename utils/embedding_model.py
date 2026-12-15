@@ -47,9 +47,33 @@ class SharedEmbeddingModel:
         return getattr(self._model, attribute)
 
 
-def _load_sentence_transformer(name: str) -> Any:
+def load_sentence_transformer(name: str, device: Optional[str] = None, dtype: Optional[str] = None,
+                              left_padding: bool = False, max_seq_length: Optional[int] = None) -> Any:
+    """
+    Read the weights. With no options this is exactly ``SentenceTransformer(name)``.
+
+    The options are for ``run_embedding_server.py``, which serves a large model from a GPU:
+    ``device`` ("cuda" / "cpu"), ``dtype`` (a torch dtype name such as "bfloat16", to halve
+    the memory of the weights), ``left_padding`` (the Qwen3 embedding models pool the last
+    token, so their batches must be padded on the left) and ``max_seq_length`` (longer texts
+    are cut). This is the only place allowed to construct the model.
+    """
     from sentence_transformers import SentenceTransformer
-    return SentenceTransformer(name)
+    extra: Dict[str, Any] = {}
+    if device:
+        extra["device"] = device
+    if dtype and dtype != "auto":
+        extra["model_kwargs"] = {"torch_dtype": dtype}
+    if left_padding:
+        extra["tokenizer_kwargs"] = {"padding_side": "left"}
+    model = SentenceTransformer(name, **extra)
+    if max_seq_length:
+        model.max_seq_length = max_seq_length
+    return model
+
+
+def _load_sentence_transformer(name: str) -> Any:
+    return load_sentence_transformer(name)
 
 
 _models: Dict[str, SharedEmbeddingModel] = {}
