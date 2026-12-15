@@ -15,7 +15,7 @@
 
 .brand {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: var(--space-3);
   color: var(--ink);
   text-decoration: none;
