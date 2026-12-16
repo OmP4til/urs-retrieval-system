@@ -27,6 +27,7 @@ from procrastinate.testing import InMemoryConnector
 from test_ingest import OTHERS, make_docx
 from test_matching_service import FakeMaster, FakeStore, hist_hit, master_hit
 from utils import jobs
+from utils.abbreviations import InMemoryAbbreviationStore
 from utils.feedback import InMemoryFeedbackStore
 from utils.job_store import InMemoryJobStore
 from utils.responses import InMemoryResponseStore
@@ -103,14 +104,16 @@ class IngestStore(FakeStore):
         return self.save_ok
 
 
-def make_services(store=None, master=None, vectorstore=None, processor=None, feedback=None):
+def make_services(store=None, master=None, vectorstore=None, processor=None, feedback=None,
+                  abbreviations=None):
     services = jobs.Services(repository=FakeRepository(),
                              store=store or InMemoryJobStore(),
                              master_db=master or FakeMaster({'A': master_hit()}),
                              vectorstore=vectorstore or IngestStore({'C': [hist_hit(0.9)]}),
                              processor=processor or UnlimitedOCRProcessor(lazy=True),
                              responses=InMemoryResponseStore(),
-                             feedback=feedback or InMemoryFeedbackStore())
+                             feedback=feedback or InMemoryFeedbackStore(),
+                             abbreviations=abbreviations or InMemoryAbbreviationStore())
     # A real temporary directory for uploads; it is removed when the services are dropped.
     services._tmp = tempfile.TemporaryDirectory()
     services._uploads_dir = Path(services._tmp.name)

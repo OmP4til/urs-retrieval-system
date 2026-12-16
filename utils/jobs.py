@@ -88,8 +88,9 @@ class Services:
 
     def __init__(self, repository=None, store=None, master_db=None, vectorstore=None,
                  processor=None, uploads_dir=None, responses=None, master_statistics=None,
-                 feedback=None):
+                 feedback=None, abbreviations=None):
         self._repository = repository
+        self._abbreviations = abbreviations
         self._feedback = feedback
         self._store = store
         self._responses = responses
@@ -139,6 +140,14 @@ class Services:
             from utils.feedback import FeedbackStore
             self._feedback = FeedbackStore()
         return self._feedback
+
+    @property
+    def abbreviations(self):
+        """The unique list of short forms from every document (see utils/abbreviations.py)."""
+        if self._abbreviations is None:
+            from utils.abbreviations import AbbreviationStore
+            self._abbreviations = AbbreviationStore()
+        return self._abbreviations
 
     @property
     def uploads_dir(self):
@@ -223,6 +232,13 @@ def process_document(context, upload: str, document_name: str, mode: str = "matc
         result = ingest.ingest_document(
             path, document_name, mode, svc.processor,
             svc.vectorstore if needs_store else None, progress=on_progress)
+
+        abbreviations = result.pop('abbreviations', None)
+        if abbreviations:
+            try:
+                svc.abbreviations.add(abbreviations, document_name)
+            except Exception:  # noqa: BLE001 - a glossary must never fail an upload
+                logger.warning("Could not file the abbreviations of %s", document_name, exc_info=True)
 
         if needs_store:
             document = svc.repository.get_document_by_name(document_name)

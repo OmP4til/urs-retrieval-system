@@ -70,6 +70,18 @@ def read_document(path: Path, processor) -> Tuple[str, Optional[bytes]]:
     raise IngestError(f"Unsupported file type: {ext}")
 
 
+def _abbreviations(docx_bytes: Optional[bytes], document_name: str) -> list:
+    """A list that cannot be read is a list we do without: it never stops an upload."""
+    if not docx_bytes:
+        return []                                      # a PDF has no tables to read
+    try:
+        from utils.abbreviations import extract_abbreviations
+        return extract_abbreviations(docx_bytes)
+    except Exception as exc:  # noqa: BLE001 - see above
+        logger.warning("Could not read the abbreviations in %s: %s", document_name, exc)
+        return []
+
+
 def ingest_document(path: Path, document_name: str, mode: str, processor, vectorstore,
                     progress: Optional[ProgressCallback] = None) -> Dict[str, Any]:
     """
@@ -136,6 +148,8 @@ def ingest_document(path: Path, document_name: str, mode: str, processor, vector
     report("storing", 1, 1)
 
     return {
+        # The document's own list of short forms. The worker files it; it is not part of the result.
+        'abbreviations': _abbreviations(docx_bytes, document_name),
         'mode': mode,
         'document': {'id': None, 'name': document_name},    # the caller looks the id up
         'extracted': len(requirements),
