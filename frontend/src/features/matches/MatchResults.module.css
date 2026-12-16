@@ -17,12 +17,6 @@
   }
 }
 
-.caption {
-  margin-top: var(--space-3);
-  color: var(--grey-1);
-  font-size: 0.9rem;
-}
-
 .notice {
   margin-top: var(--space-4);
 }

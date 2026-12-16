@@ -7,13 +7,13 @@ import { pluralize } from '@/lib/format'
 
 import type { IndexedRow } from './filterRows'
 import { Pagination } from './Pagination'
-import { ResultCard } from './ResultCard'
+import { ResultRow } from './ResultRow'
 import styles from './ResultTable.module.css'
 import { tableAnchor, tabId, type TableSpec } from './tableSpecs'
 import { isJudgeable, type Feedback } from './useFeedback'
 import type { Responses } from './useResponses'
 
-/** Cards drawn at once. A large URS has several hundred requirements in one list. */
+/** Rows drawn at once. A large URS has several hundred requirements in one list. */
 export const PAGE_SIZE = 25
 
 interface ResultTableProps {
@@ -34,7 +34,7 @@ interface ResultTableProps {
 /**
  * One of the three result lists, shown under its tab: the requirements a page at a time, and a CSV
  * download of all of them. The two lists that hold matches let a reviewer mark a match correct or
- * wrong, one at a time or several at once by ticking cards.
+ * wrong, one at a time or several at once by ticking rows.
  */
 export function ResultTable({
   spec,
@@ -131,57 +131,69 @@ export function ResultTable({
         <EmptyState title="No requirement in this table matches the search" />
       ) : (
         <>
-          {spec.judge ? (
+          {spec.judge && chosen.size > 0 ? (
             <div
               className={styles.bulk}
               role="group"
               aria-label={`Actions for the selected ${spec.title} rows`}
             >
-              <label className={styles.all}>
-                <input
-                  type="checkbox"
-                  checked={allChosen}
-                  disabled={!feedback.canJudge || judgeableIds.length === 0}
-                  aria-label={`Select every row in ${spec.title}`}
-                  onChange={(event) =>
-                    event.target.checked
-                      ? setSelected((current) => new Set([...current, ...judgeableIds]))
-                      : unselect(new Set(judgeableIds))
-                  }
-                />
-                Select all {judgeableIds.length.toLocaleString('en-US')}
-              </label>
-              {chosen.size > 0 ? (
-                <>
-                  <strong>{chosen.size} selected</strong>
-                  <Button onClick={() => markChosen('correct')}>Mark selected correct</Button>
-                  <Button onClick={() => markChosen('incorrect')}>Mark selected wrong</Button>
-                  <Button variant="ghost" onClick={() => unselect(chosen)}>
-                    Clear selection
-                  </Button>
-                </>
-              ) : null}
+              <strong>{chosen.size} selected</strong>
+              <Button onClick={() => markChosen('correct')}>Mark selected correct</Button>
+              <Button onClick={() => markChosen('incorrect')}>Mark selected wrong</Button>
+              <Button variant="ghost" onClick={() => unselect(chosen)}>
+                Clear selection
+              </Button>
             </div>
           ) : null}
 
-          <div role="region" aria-label={`${spec.title} results`}>
-            <ul className={styles.list}>
-              {onThisPage.map(({ row, index }) => (
-                <ResultCard
-                  key={`${index}|${row.requirement}`}
-                  spec={spec}
-                  row={row}
-                  saved={responses.get(row.requirement_id)}
-                  canSave={responses.canSave}
-                  onSave={responses.save}
-                  verdict={feedback.get(row)}
-                  canJudge={feedback.canJudge}
-                  selected={row.requirement_id !== null && chosen.has(row.requirement_id)}
-                  onSelect={select}
-                  onMark={markRows}
-                />
-              ))}
-            </ul>
+          <div className={styles.sheet} role="region" aria-label={`${spec.title} results`}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  {spec.judge ? (
+                    <th scope="col" className={styles.tickHead}>
+                      <input
+                        type="checkbox"
+                        checked={allChosen}
+                        disabled={!feedback.canJudge || judgeableIds.length === 0}
+                        aria-label={`Select every row in ${spec.title}`}
+                        onChange={(event) =>
+                          event.target.checked
+                            ? setSelected((current) => new Set([...current, ...judgeableIds]))
+                            : unselect(new Set(judgeableIds))
+                        }
+                      />
+                    </th>
+                  ) : null}
+                  <th scope="col" className={spec.judge ? styles.askedHead : undefined}>
+                    Your requirement
+                  </th>
+                  {spec.judge ? (
+                    <th scope="col" className={styles.foundHead}>
+                      Already answered as
+                    </th>
+                  ) : null}
+                  <th scope="col">Your response</th>
+                </tr>
+              </thead>
+              <tbody>
+                {onThisPage.map(({ row, index }) => (
+                  <ResultRow
+                    key={`${index}|${row.requirement}`}
+                    spec={spec}
+                    row={row}
+                    saved={responses.get(row.requirement_id)}
+                    canSave={responses.canSave}
+                    onSave={responses.save}
+                    verdict={feedback.get(row)}
+                    canJudge={feedback.canJudge}
+                    selected={row.requirement_id !== null && chosen.has(row.requirement_id)}
+                    onSelect={select}
+                    onMark={markRows}
+                  />
+                ))}
+              </tbody>
+            </table>
           </div>
           <Pagination
             page={page}

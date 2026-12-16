@@ -1,8 +1,8 @@
-.wrap {
+.badge {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 0.2rem 0.7rem;
+  padding: 0.1rem 0.65rem;
   border-radius: var(--radius-pill);
   background: var(--soft);
   color: var(--text);
@@ -11,39 +11,22 @@
   white-space: nowrap;
 }
 
-.strong {
+.good {
   --soft: var(--green-soft);
   --text: var(--green-text);
-  --fill: var(--green);
 }
 
-.fair {
+.likely {
   --soft: var(--blue-soft);
   --text: var(--blue-text);
-  --fill: var(--blue);
 }
 
 .check {
   --soft: var(--amber-soft);
   --text: var(--ink);
-  --fill: var(--amber);
 }
 
 .number {
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
-}
-
-.track {
-  display: inline-block;
-  width: 3.5rem;
-  height: 6px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--grey-4);
-}
-
-.fill {
-  display: block;
-  height: 100%;
-  background: var(--fill);
 }

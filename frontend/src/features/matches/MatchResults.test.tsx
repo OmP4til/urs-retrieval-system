@@ -102,8 +102,8 @@ describe('the results', () => {
 
   it('orders each list strongest match first', () => {
     renderResults()
-    const cards = within(tableFor('Historical Matches')).getAllByRole('article')
-    expect(cards.map((card) => card.getAttribute('aria-label'))).toEqual([
+    const body = within(tableFor('Historical Matches')).getAllByRole('row').slice(1)
+    expect(body.map((row) => row.getAttribute('aria-label'))).toEqual([
       'Strong historical one.',
       'Middle historical one.',
       'Weak historical one.',
@@ -425,12 +425,15 @@ describe('verdicts', () => {
     expect(screen.queryByText('3 selected')).toBeNull()
   })
 
-  it('puts the verdict beside the match it judges, so it is never scrolled out of sight', async () => {
+  it('puts the verdict in the same cell as the match it judges', async () => {
     await judging()
     for (const name of ['Deviation List', 'Historical Matches']) {
-      for (const card of within(tableFor(name)).getAllByRole('article')) {
-        const match = within(card).getByRole('region', { name: 'Matched Requirement' })
-        expect(within(match).getByRole('button', { name: /^Mark correct/ })).toBeInTheDocument()
+      const table = within(tableFor(name))
+      const headers = table.getAllByRole('columnheader').map((header) => header.textContent)
+      const found = headers.indexOf('Already answered as')
+      for (const row of table.getAllByRole('row').slice(1)) {
+        const cell = within(row).getAllByRole('cell')[found]!
+        expect(within(cell).getByRole('button', { name: /^Mark correct/ })).toBeInTheDocument()
       }
     }
   })
@@ -727,14 +730,14 @@ describe('a long list', () => {
   it('is shown a page at a time', async () => {
     const user = userEvent.setup()
     renderResults(many())
-    expect(within(tableFor('No Match')).getAllByRole('article')).toHaveLength(25)
+    expect(within(tableFor('No Match')).getAllByRole('row')).toHaveLength(25 + 1)
     expect(screen.getByText(/1–25 of 60/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Next' }))
     await user.click(screen.getByRole('button', { name: 'Next' }))
 
     expect(screen.getByText(/51–60 of 60/)).toBeInTheDocument()
-    expect(within(tableFor('No Match')).getAllByRole('article')).toHaveLength(10)
+    expect(within(tableFor('No Match')).getAllByRole('row')).toHaveLength(10 + 1)
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
   })
 

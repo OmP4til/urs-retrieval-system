@@ -114,10 +114,6 @@ export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
         }}
       />
 
-      <p className={styles.caption}>
-        Each requirement appears in exactly one list, strongest match first.
-      </p>
-
       {result.learning ? <LearningNote learning={result.learning} /> : null}
 
       <div className={styles.collab}>
@@ -130,22 +126,22 @@ export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
           <>
             <div className={styles.toolbar}>
               <AuthorField value={author} onChange={setAuthor} />
+              <details className={styles.help}>
+                <summary>How saving and verdicts work</summary>
+                <ul className={styles.tips}>
+                  <li>
+                    Responses are saved as you type and shared with everyone viewing this document.
+                    If two people edit the same one, you choose which to keep.
+                  </li>
+                  <li>
+                    Mark a match <strong>Correct</strong> or <strong>Wrong</strong> and the system
+                    remembers it for this requirement and any near-identical one, in every document.
+                    Tick several rows to mark them together.
+                  </li>
+                </ul>
+              </details>
               <LiveBadge status={responses.liveStatus} />
             </div>
-            <details className={styles.help}>
-              <summary>How saving and verdicts work</summary>
-              <ul className={styles.tips}>
-                <li>
-                  Responses are saved as you type and shared with everyone viewing this document. If
-                  two people edit the same one, you choose which to keep.
-                </li>
-                <li>
-                  Mark a match <strong>Correct</strong> or <strong>Wrong</strong> and the system
-                  remembers it for this requirement and any near-identical one, in every document.
-                  Tick several cards to mark them together.
-                </li>
-              </ul>
-            </details>
           </>
         )}
         {feedback.savedCount > 0 && documentId !== null ? (

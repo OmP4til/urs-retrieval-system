@@ -86,9 +86,11 @@
 }
 
 .search {
+  order: 2;
   position: relative;
   display: flex;
   flex: 0 1 28rem;
+  min-width: 0;
   align-items: center;
   gap: var(--space-2);
 }
@@ -103,23 +105,21 @@
 
 .input {
   flex: 1;
+  width: 0;
   min-width: 0;
   padding: 0.55rem 0.75rem 0.55rem 2.4rem;
   border: 1px solid var(--grey-3);
   border-radius: var(--radius-md);
 }
 
+/* Between the tabs and the search box, so the bar keeps its height while searching. */
 .summary {
-  flex-basis: 100%;
+  order: 1;
+  flex: 1;
   margin: 0;
   color: var(--grey-1);
   font-size: var(--text-sm);
-}
-
-/* Kept in the page, not hidden, so a screen reader announces it when text arrives; it takes no
-   room while empty. */
-.summary:empty {
-  margin-top: calc(var(--space-2) * -1);
+  text-align: right;
 }
 
 @media (pointer: coarse) {
