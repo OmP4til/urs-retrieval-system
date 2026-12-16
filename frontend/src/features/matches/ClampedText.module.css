@@ -1,0 +1,34 @@
+.text {
+  max-width: 75ch;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.folded {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+}
+
+.toggle {
+  margin-top: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--red-dark);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  text-decoration: underline;
+}
+
+@media (pointer: coarse) {
+  .toggle {
+    min-height: 44px;
+  }
+}

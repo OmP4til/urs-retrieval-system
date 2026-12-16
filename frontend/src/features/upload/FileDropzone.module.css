@@ -2,10 +2,26 @@
   display: block;
   padding: var(--space-6) var(--space-4);
   border: 2px dashed var(--grey-3);
-  border-radius: var(--radius-md);
-  background: var(--wash);
+  border-radius: var(--radius-lg);
+  background: var(--page);
   text-align: center;
   cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  margin-bottom: var(--space-3);
+  border-radius: 50%;
+  background: var(--white);
+  color: var(--red-dark);
+  box-shadow: var(--shadow-sm);
 }
 
 .zone:hover,

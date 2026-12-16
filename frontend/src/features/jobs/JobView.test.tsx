@@ -117,7 +117,7 @@ describe('JobView', () => {
     api.getJobResult.mockResolvedValue(makeMatchResult())
     renderWithProviders(<JobView jobId={15} />)
 
-    expect(await screen.findByRole('heading', { name: 'No Match' })).toBeInTheDocument()
+    expect(await screen.findByRole('tab', { name: /^No Match/ })).toBeInTheDocument()
     expect(FakeEventSource.instances).toHaveLength(0)
   })
 

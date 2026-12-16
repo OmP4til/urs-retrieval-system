@@ -1,6 +1,8 @@
+/* Red is the brand's signal: a thin line along the top, not a heavy rule under the header. */
 .header {
-  border-bottom: 3px solid var(--red);
+  border-top: 3px solid var(--red);
   background: var(--white);
+  box-shadow: var(--shadow-sm);
 }
 
 .inner {
@@ -37,11 +39,15 @@
 .nav {
   display: flex;
   flex: 1;
+  flex-wrap: wrap;
   gap: var(--space-1);
 }
 
 .link {
-  padding: 0.4rem 0.9rem;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0.45rem 0.9rem;
   border-radius: var(--radius-md);
   color: var(--grey-1);
   font-weight: 600;
@@ -65,5 +71,14 @@
 
   .name {
     font-size: 1.3rem;
+  }
+
+  /* The words say where each link goes; on a phone there is no room for the icons as well. */
+  .link svg {
+    display: none;
+  }
+
+  .link {
+    padding-inline: 0.65rem;
   }
 }

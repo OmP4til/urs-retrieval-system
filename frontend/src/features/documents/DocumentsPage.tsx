@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { Button, Card, EmptyState, ErrorBanner, Skeleton } from '@/components/ui'
+import { Button, Card, EmptyState, ErrorBanner, PageHeader, Skeleton } from '@/components/ui'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { pluralize } from '@/lib/format'
 
@@ -23,13 +23,10 @@ export function DocumentsPage() {
 
   return (
     <div className={styles.page}>
-      <div>
-        <h1>Documents</h1>
-        <p className={styles.lead}>
-          Every document that has been processed. Their requirements are what new documents are
-          matched against.
-        </p>
-      </div>
+      <PageHeader
+        title="Documents"
+        subtitle="Every document that has been processed. Their requirements are what new documents are matched against."
+      />
 
       <MasterDatabaseCard />
 
@@ -71,28 +68,30 @@ export function DocumentsPage() {
           {visible.length === 0 ? (
             <EmptyState title="No document matches that search" />
           ) : (
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th scope="col">Document</th>
-                  <th scope="col" className={styles.number}>
-                    Requirements
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((doc) => (
-                  <tr key={doc.id}>
-                    <td>
-                      <Link to={`/documents/${doc.id}`}>{doc.name}</Link>
-                    </td>
-                    <td className={styles.number}>
-                      {doc.requirement_count.toLocaleString('en-US')}
-                    </td>
+            <div className={styles.scroll} role="region" aria-label="Documents table" tabIndex={0}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th scope="col">Document</th>
+                    <th scope="col" className={styles.number}>
+                      Requirements
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {visible.map((doc) => (
+                    <tr key={doc.id}>
+                      <td>
+                        <Link to={`/documents/${doc.id}`}>{doc.name}</Link>
+                      </td>
+                      <td className={styles.number}>
+                        {doc.requirement_count.toLocaleString('en-US')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </Card>
       ) : null}

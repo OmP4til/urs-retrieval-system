@@ -1,0 +1,14 @@
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+
+.where {
+  color: var(--grey-1);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}

@@ -33,7 +33,8 @@
   border: 1px solid var(--grey-4);
   border-radius: var(--radius-pill);
   background: var(--wash);
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
+  text-transform: capitalize;
 }
 
 .actions {

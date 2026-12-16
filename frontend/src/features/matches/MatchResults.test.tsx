@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -66,8 +66,13 @@ function renderResults(result = makeMatchResult(), onMatchAgain?: (jobId: number
   return { result, ...view }
 }
 
-// The scrollable box holding a table is its own labelled region, distinct from the section around it.
-const tableFor = (name: string) => screen.getByRole('region', { name: `${name} table` })
+// Each list sits behind its tab; `open` picks the tab, `tableFor` opens it and returns its cards.
+const open = (name: string) =>
+  fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${name}`) }))
+const tableFor = (name: string) => {
+  open(name)
+  return screen.getByRole('region', { name: `${name} results` })
+}
 const boxesIn = (name: string) => within(tableFor(name)).getAllByRole('textbox')
 
 async function loaded() {
@@ -83,21 +88,22 @@ describe('the results', () => {
     expect(screen.getByText('No match').nextSibling).toHaveTextContent('2')
   })
 
-  it('shows the three tables in order, each with its own count', () => {
+  it('has a tab for each list, in order, with its count', () => {
     renderResults()
-    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
-    expect(headings.slice(0, 3)).toEqual(['Deviation List', 'Historical Matches', 'No Match'])
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Deviation List1',
+      'Historical Matches3',
+      'No Match2',
+    ])
     expect(screen.getByText('1 requirement')).toBeInTheDocument()
     expect(screen.getByText('3 requirements')).toBeInTheDocument()
     expect(screen.getByText('2 requirements')).toBeInTheDocument()
   })
 
-  it('orders each table strongest match first', () => {
+  it('orders each list strongest match first', () => {
     renderResults()
-    const body = within(tableFor('Historical Matches')).getAllByRole('row').slice(1)
-    // The first cell is the row's tick box; the requirement follows it.
-    const first = body.map((row) => within(row).getAllByRole('cell')[1]?.textContent)
-    expect(first).toEqual([
+    const cards = within(tableFor('Historical Matches')).getAllByRole('article')
+    expect(cards.map((card) => card.getAttribute('aria-label'))).toEqual([
       'Strong historical one.',
       'Middle historical one.',
       'Weak historical one.',
@@ -116,7 +122,8 @@ describe('the results', () => {
       counts: { total: 3, deviation: 1, historical: 0, no_match: 2 },
     }
     renderResults(empty)
-    expect(screen.queryByRole('region', { name: 'Historical Matches table' })).toBeNull()
+    open('Historical Matches')
+    expect(screen.queryByRole('region', { name: 'Historical Matches results' })).toBeNull()
     expect(
       screen.getByText('No requirement matched a previously processed document.'),
     ).toBeInTheDocument()
@@ -285,6 +292,7 @@ const verdictFor = (
 
 async function judging() {
   renderResults()
+  open('Historical Matches')
   await waitFor(() =>
     expect(
       screen.getByRole('button', { name: 'Mark wrong: Strong historical one.' }),
@@ -300,6 +308,7 @@ describe('verdicts', () => {
 
   it('keeps the buttons switched off until the verdicts have loaded', () => {
     renderResults()
+    open('Historical Matches')
     expect(
       screen.getByRole('button', { name: 'Mark wrong: Strong historical one.' }),
     ).toBeDisabled()
@@ -308,6 +317,7 @@ describe('verdicts', () => {
   it('shows a verdict someone already gave', async () => {
     api.listFeedback.mockResolvedValue([verdictFor(103, 'old strong', 'incorrect')])
     renderResults()
+    open('Historical Matches')
     const wrong = await screen.findByRole('button', { name: 'Mark wrong: Strong historical one.' })
     await waitFor(() => expect(wrong).toHaveAttribute('aria-pressed', 'true'))
     expect(
@@ -344,6 +354,7 @@ describe('verdicts', () => {
   it('sends the master answer and its deviation id for a deviation-list match', async () => {
     const user = userEvent.setup()
     await judging()
+    open('Deviation List')
     await user.click(
       screen.getByRole('button', { name: 'Mark correct: Loading device shall lift the bin.' }),
     )
@@ -417,16 +428,10 @@ describe('verdicts', () => {
   it('puts the verdict beside the match it judges, so it is never scrolled out of sight', async () => {
     await judging()
     for (const name of ['Deviation List', 'Historical Matches']) {
-      const headers = within(tableFor(name))
-        .getAllByRole('columnheader')
-        .map((header) => header.textContent)
-      const matched = headers.indexOf('Matched Requirement')
-      expect(headers[matched + 1]).toBe('Is this match right?')
-
-      // Every row follows the header: its buttons sit in that same column.
-      const rows = within(tableFor(name)).getAllByRole('row').slice(1)
-      const cell = within(rows[0]!).getAllByRole('cell')[matched + 1]!
-      expect(within(cell).getByRole('button', { name: /^Mark correct/ })).toBeInTheDocument()
+      for (const card of within(tableFor(name)).getAllByRole('article')) {
+        const match = within(card).getByRole('region', { name: 'Matched Requirement' })
+        expect(within(match).getByRole('button', { name: /^Mark correct/ })).toBeInTheDocument()
+      }
     }
   })
 
@@ -448,6 +453,7 @@ describe('verdicts', () => {
     ]
     renderResults(result)
     await loaded()
+    open('Historical Matches')
     expect(screen.getByRole('button', { name: 'Mark wrong: Old result row.' })).toBeDisabled()
     expect(screen.getByRole('checkbox', { name: 'Select: Old result row.' })).toBeDisabled()
   })
@@ -457,6 +463,7 @@ describe('verdicts', () => {
     const onMatchAgain = vi.fn()
     api.matchDocument.mockResolvedValue({ job_id: 77 })
     renderResults(makeMatchResult(), onMatchAgain)
+    open('Historical Matches')
     await user.click(
       await screen
         .findByRole('button', { name: 'Mark wrong: Strong historical one.' })
@@ -548,6 +555,7 @@ describe('verdicts', () => {
   it('cannot judge a result that is not tied to a stored document', () => {
     const result = { ...makeMatchResult(), document: { id: null, name: 'x.docx' } }
     renderResults(result)
+    open('Historical Matches')
     expect(
       screen.getByRole('button', { name: 'Mark wrong: Strong historical one.' }),
     ).toBeDisabled()
@@ -566,6 +574,7 @@ describe('exports', () => {
       ).toBe(true),
     )
 
+    open('No Match')
     await user.click(screen.getByRole('button', { name: 'Download No Match as CSV' }))
 
     expect(downloadCsv).toHaveBeenCalledTimes(1)
@@ -579,6 +588,7 @@ describe('exports', () => {
     const user = userEvent.setup()
     renderResults()
     await loaded()
+    open('Deviation List')
     await user.click(screen.getByRole('button', { name: 'Download Deviation List as CSV' }))
     expect((downloadCsv.mock.calls[0] as [string, string])[1]).toContain(
       'Agreed: supplied as standard.',
@@ -650,6 +660,7 @@ describe('searching the results', () => {
     renderResults()
 
     await user.type(screen.getByRole('searchbox', { name: 'Search all three tables' }), 'strong')
+    open('Historical Matches')
     await user.click(screen.getByRole('button', { name: 'Download Historical Matches as CSV' }))
 
     const csv = String(downloadCsv.mock.calls[0]?.[1])
@@ -675,21 +686,69 @@ describe('searching the results', () => {
   })
 })
 
-describe('jumping between the tables', () => {
-  it('scrolls to the table whose button was pressed', async () => {
+describe('the tabs', () => {
+  it('shows one list at a time and moves between them with the arrow keys', async () => {
     const user = userEvent.setup()
-    const scrollIntoView = vi.fn()
-    window.HTMLElement.prototype.scrollIntoView = scrollIntoView
     renderResults()
+    const tab = (name: RegExp) => screen.getByRole('tab', { name })
+    expect(tab(/^Deviation List/)).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
 
-    await user.click(
-      within(screen.getByRole('navigation', { name: 'Jump to a table' })).getByRole('button', {
-        name: /No Match/,
-      }),
+    await user.click(tab(/^Deviation List/))
+    await user.keyboard('{ArrowRight}')
+
+    expect(tab(/^Historical Matches/)).toHaveFocus()
+    expect(tab(/^Historical Matches/)).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'table-historical')
+
+    await user.keyboard('{End}')
+    expect(tab(/^No Match/)).toHaveFocus()
+  })
+
+  it('opens on the first list that has anything in it', () => {
+    renderResults({ ...makeMatchResult(), deviation: [] })
+    expect(screen.getByRole('tab', { name: /^Historical Matches/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+  })
+})
+
+describe('a long list', () => {
+  const many = () => ({
+    ...makeMatchResult(),
+    deviation: [],
+    historical: [],
+    no_match: Array.from({ length: 60 }, (_, i) =>
+      makeRow({ requirement: `Requirement number ${i + 1}.`, requirement_id: 500 + i }),
+    ),
+  })
+
+  it('is shown a page at a time', async () => {
+    const user = userEvent.setup()
+    renderResults(many())
+    expect(within(tableFor('No Match')).getAllByRole('article')).toHaveLength(25)
+    expect(screen.getByText(/1–25 of 60/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+
+    expect(screen.getByText(/51–60 of 60/)).toBeInTheDocument()
+    expect(within(tableFor('No Match')).getAllByRole('article')).toHaveLength(10)
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+  })
+
+  it('goes back to the first page when the search changes', async () => {
+    const user = userEvent.setup()
+    renderResults(many())
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Search all three tables' }),
+      'requirement',
     )
 
-    expect(scrollIntoView).toHaveBeenCalledTimes(1)
-    expect(document.getElementById('table-no_match')).toHaveFocus()
+    expect(screen.getByText(/1–25 of 60/)).toBeInTheDocument()
   })
 })
 

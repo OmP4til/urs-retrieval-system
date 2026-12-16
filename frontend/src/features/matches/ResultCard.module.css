@@ -1,0 +1,130 @@
+.item {
+  list-style: none;
+}
+
+.card {
+  overflow: hidden;
+  border: 1px solid var(--grey-4);
+  border-radius: var(--radius-lg);
+  background: var(--white);
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow 0.15s;
+}
+
+.card:hover,
+.card:focus-within {
+  box-shadow: var(--shadow-md);
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--grey-4);
+}
+
+.tick {
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--red);
+}
+
+.tag {
+  padding: 0.1rem 0.6rem;
+  border-radius: var(--radius-pill);
+  background: var(--wash);
+  color: var(--grey-1);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.source {
+  margin-left: auto;
+  color: var(--grey-1);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+/* The two requirements side by side, so the eye compares across; one above the other when narrow. */
+.compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.block {
+  min-width: 0;
+  padding: var(--space-4) var(--space-5);
+}
+
+.match {
+  background: var(--page);
+}
+
+.compare > .block + .block {
+  border-left: 1px solid var(--grey-4);
+}
+
+.below {
+  border-top: 1px solid var(--grey-4);
+}
+
+.label {
+  margin-bottom: var(--space-2);
+  color: var(--grey-1);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.matchHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+.badge {
+  display: inline-block;
+  margin-top: var(--space-2);
+  color: var(--green-text);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+/* A match a reviewer called wrong stays readable but struck through, until the document is
+   matched again; the pressed "Wrong" button says why. */
+.rejected .judged p {
+  color: var(--grey-1);
+  text-decoration: line-through;
+  text-decoration-color: var(--red);
+}
+
+@media (max-width: 800px) {
+  .compare {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .compare > .block + .block {
+    border-top: 1px solid var(--grey-4);
+    border-left: 0;
+  }
+
+  .meta,
+  .block {
+    padding-inline: var(--space-4);
+  }
+
+  .source {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}

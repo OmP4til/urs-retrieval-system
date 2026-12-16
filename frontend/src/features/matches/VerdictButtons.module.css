@@ -1,26 +1,28 @@
 .group {
   display: flex;
-  flex-direction: column;
   gap: var(--space-1);
 }
 
 .choice {
   display: inline-flex;
   align-items: center;
-  justify-content: flex-start;
   gap: var(--space-1);
-  padding: 0.2rem var(--space-2);
+  padding: 0.25rem 0.75rem;
   border: 1px solid var(--grey-3);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: var(--white);
   color: var(--ink);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
 }
 
 .choice:hover:not(:disabled) {
-  background: var(--wash);
+  border-color: var(--ink);
 }
 
 .choice:focus-visible {
@@ -37,12 +39,14 @@
 .correct[aria-pressed='true'] {
   border-color: var(--green);
   background: var(--green-soft);
+  color: var(--green-text);
   font-weight: 700;
 }
 
 .wrong[aria-pressed='true'] {
   border-color: var(--red);
   background: var(--red-soft);
+  color: var(--red-dark);
   font-weight: 700;
 }
 
@@ -50,6 +54,6 @@
 @media (pointer: coarse) {
   .choice {
     min-height: 44px;
-    padding-inline: var(--space-3);
+    padding-inline: var(--space-4);
   }
 }

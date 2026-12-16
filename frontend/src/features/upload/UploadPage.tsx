@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 
 import { ApiError, type UploadAccepted } from '@/api'
-import { ButtonLink, Card, Notice } from '@/components/ui'
+import { ButtonLink, Card, Notice, PageHeader } from '@/components/ui'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 
 import { FilePreview } from './FilePreview'
@@ -10,6 +10,12 @@ import { UploadForm, type UploadSubmission } from './UploadForm'
 import styles from './UploadPage.module.css'
 import { usePreviewSource } from './usePreviewSource'
 import { useUploadDocument } from './useUploadDocument'
+
+const STEPS = [
+  { title: 'Upload', text: 'Choose a URS in Word or PDF.' },
+  { title: 'Extract and match', text: 'Each requirement is read and looked up.' },
+  { title: 'Review', text: 'Check the matches and write the rest.' },
+] as const
 
 export function UploadPage() {
   useDocumentTitle('Upload')
@@ -38,12 +44,23 @@ export function UploadPage() {
     <div className={styles.layout}>
       <div className={styles.page}>
         <div>
-          <h1>Upload a requirements document</h1>
-          <p className={styles.lead}>
-            Upload a User Requirement Specification. Its requirements are extracted, then checked
-            against the master database and every document you have processed before, so only
-            genuinely new requirements need a response.
-          </p>
+          <PageHeader
+            title="Upload a requirements document"
+            subtitle="Upload a User Requirement Specification. Its requirements are extracted, then checked against the master database and every document you have processed before, so only genuinely new requirements need a response."
+          />
+          <ol className={styles.steps} aria-label="How it works">
+            {STEPS.map((step, index) => (
+              <li key={step.title} className={styles.step}>
+                <span className={styles.stepNumber} aria-hidden="true">
+                  {index + 1}
+                </span>
+                <span>
+                  <strong>{step.title}</strong>
+                  <span className={styles.stepText}>{step.text}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
         </div>
 
         <Card>

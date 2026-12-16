@@ -8,6 +8,7 @@ import {
   Card,
   EmptyState,
   ErrorBanner,
+  PageHeader,
   Skeleton,
   StatusPill,
 } from '@/components/ui'
@@ -28,12 +29,10 @@ export function ActivityPage() {
 
   return (
     <div className={styles.page}>
-      <div>
-        <h1>Recent activity</h1>
-        <p className={styles.lead}>
-          Everything that has been uploaded or matched. Open one to see its result again.
-        </p>
-      </div>
+      <PageHeader
+        title="Recent activity"
+        subtitle="Everything that has been uploaded or matched. Open one to see its result again."
+      />
 
       {jobs.isPending ? <Skeleton label="Loading recent activity" rows={6} /> : null}
 
@@ -57,43 +56,45 @@ export function ActivityPage() {
           <p className={styles.count} aria-live="polite">
             {pluralize(jobs.data.length, 'recent job')}
           </p>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th scope="col">When</th>
-                <th scope="col">What</th>
-                <th scope="col">Document</th>
-                <th scope="col">Status</th>
-                <th scope="col">
-                  <span className="visually-hidden">Result</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {jobs.data.map((job) => {
-                const name = jobDocumentName(job, names)
-                return (
-                  <tr key={job.id}>
-                    <td className={styles.when}>{formatDateTime(job.created_at) || '—'}</td>
-                    <td>{jobKind(job)}</td>
-                    <td className={styles.name}>{name}</td>
-                    <td>
-                      <StatusPill status={job.status} />
-                    </td>
-                    <td className={styles.open}>
-                      <ButtonLink
-                        to={`/jobs/${job.id}`}
-                        variant="ghost"
-                        aria-label={`Open ${jobKind(job).toLowerCase()} of ${name}`}
-                      >
-                        Open
-                      </ButtonLink>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+          <div className={styles.scroll} role="region" aria-label="Recent jobs table" tabIndex={0}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th scope="col">When</th>
+                  <th scope="col">What</th>
+                  <th scope="col">Document</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">
+                    <span className="visually-hidden">Result</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {jobs.data.map((job) => {
+                  const name = jobDocumentName(job, names)
+                  return (
+                    <tr key={job.id}>
+                      <td className={styles.when}>{formatDateTime(job.created_at) || '—'}</td>
+                      <td>{jobKind(job)}</td>
+                      <td className={styles.name}>{name}</td>
+                      <td>
+                        <StatusPill status={job.status} />
+                      </td>
+                      <td className={styles.open}>
+                        <ButtonLink
+                          to={`/jobs/${job.id}`}
+                          variant="ghost"
+                          aria-label={`Open ${jobKind(job).toLowerCase()} of ${name}`}
+                        >
+                          Open
+                        </ButtonLink>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
         </Card>
       ) : null}
     </div>

@@ -2,6 +2,7 @@
   border: 1px solid var(--grey-4);
   border-radius: var(--radius-md);
   background: var(--white);
+  box-shadow: var(--shadow-sm);
 }
 
 .item + .item {

@@ -1,14 +1,15 @@
 import { NavLink } from 'react-router-dom'
 
+import { Icon } from '@/components/ui'
 import { cx } from '@/lib/cx'
 
 import { HealthIndicator } from './HealthIndicator'
 import styles from './Header.module.css'
 
 const LINKS = [
-  { to: '/', label: 'Upload', end: true },
-  { to: '/documents', label: 'Documents', end: false },
-  { to: '/activity', label: 'Recent activity', end: false },
+  { to: '/', label: 'Upload', icon: 'upload', end: true },
+  { to: '/documents', label: 'Documents', icon: 'documents', end: false },
+  { to: '/activity', label: 'Recent activity', icon: 'activity', end: false },
 ] as const
 
 export function Header() {
@@ -28,6 +29,7 @@ export function Header() {
               end={link.end}
               className={({ isActive }) => cx(styles.link, isActive && styles.active)}
             >
+              <Icon name={link.icon} />
               {link.label}
             </NavLink>
           ))}

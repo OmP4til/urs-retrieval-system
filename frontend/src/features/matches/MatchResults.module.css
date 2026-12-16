@@ -29,8 +29,18 @@
 
 .exportAll {
   margin-top: var(--space-7);
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--grey-4);
+  padding: var(--space-5);
+  border: 1px solid var(--grey-4);
+  border-radius: var(--radius-lg);
+  background: var(--white);
+  box-shadow: var(--shadow-sm);
+}
+
+.help summary {
+  color: var(--grey-1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .exportAll p {
@@ -49,8 +59,10 @@
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: var(--space-2) var(--space-5);
-  margin: 0;
+  margin: var(--space-3) 0 0;
   padding: 0;
+  color: var(--grey-1);
+  font-size: var(--text-sm);
   list-style: none;
 }
 

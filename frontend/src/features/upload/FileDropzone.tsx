@@ -1,5 +1,6 @@
 import { useId, useState, type DragEvent } from 'react'
 
+import { Icon } from '@/components/ui'
 import { cx } from '@/lib/cx'
 
 import styles from './FileDropzone.module.css'
@@ -46,6 +47,9 @@ export function FileDropzone({ file, onFile, disabled = false }: FileDropzonePro
         disabled={disabled}
         onChange={(event) => onFile(event.target.files?.[0] ?? null)}
       />
+      <span className={styles.badge}>
+        <Icon name={file ? 'documents' : 'upload'} size={26} />
+      </span>
       {file ? (
         <span className={styles.chosen}>
           <strong className={styles.fileName}>{file.name}</strong>

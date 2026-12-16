@@ -18,7 +18,7 @@ html {
 
 body {
   margin: 0;
-  background: var(--white);
+  background: var(--page);
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 1rem;
@@ -35,7 +35,8 @@ h4 {
 }
 
 h1 {
-  font-size: 1.75rem;
+  font-size: 1.85rem;
+  letter-spacing: -0.02em;
 }
 
 h2 {

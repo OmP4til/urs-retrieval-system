@@ -8,6 +8,7 @@ import { pluralize } from '@/lib/format'
 import { sortBySimilarity } from '@/lib/sort'
 
 import { AuthorField } from './AuthorField'
+import { DistributionBar } from './DistributionBar'
 import { allResultsCsv, csvFileName, tableCsv } from './exportCsv'
 import { filterRows, indexRows, type IndexedRow } from './filterRows'
 import { LearningNote } from './LearningNote'
@@ -77,6 +78,9 @@ export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
     historical: visible.historical.length,
     no_match: visible.no_match.length,
   }
+  // Until a tab is picked, open on the first list that has anything in it.
+  const [picked, setPicked] = useState<TableId | null>(null)
+  const active = picked ?? TABLE_ORDER.find((id) => sorted[id].length > 0) ?? 'deviation'
 
   return (
     <div>
@@ -102,8 +106,16 @@ export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
         />
       </div>
 
+      <DistributionBar
+        counts={{
+          deviation: counts.deviation,
+          historical: counts.historical,
+          no_match: counts.no_match,
+        }}
+      />
+
       <p className={styles.caption}>
-        Each requirement appears in exactly one table, strongest match first.
+        Each requirement appears in exactly one list, strongest match first.
       </p>
 
       {result.learning ? <LearningNote learning={result.learning} /> : null}
@@ -116,8 +128,12 @@ export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
           </Notice>
         ) : (
           <>
-            {/* Both how-to notes in one box, side by side where there is room. */}
-            <Notice>
+            <div className={styles.toolbar}>
+              <AuthorField value={author} onChange={setAuthor} />
+              <LiveBadge status={responses.liveStatus} />
+            </div>
+            <details className={styles.help}>
+              <summary>How saving and verdicts work</summary>
               <ul className={styles.tips}>
                 <li>
                   Responses are saved as you type and shared with everyone viewing this document. If
@@ -126,14 +142,10 @@ export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
                 <li>
                   Mark a match <strong>Correct</strong> or <strong>Wrong</strong> and the system
                   remembers it for this requirement and any near-identical one, in every document.
-                  Tick several rows to mark them together.
+                  Tick several cards to mark them together.
                 </li>
               </ul>
-            </Notice>
-            <div className={styles.toolbar}>
-              <AuthorField value={author} onChange={setAuthor} />
-              <LiveBadge status={responses.liveStatus} />
-            </div>
+            </details>
           </>
         )}
         {feedback.savedCount > 0 && documentId !== null ? (
@@ -185,6 +197,8 @@ export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
           historical: sorted.historical.length,
           no_match: sorted.no_match.length,
         }}
+        active={active}
+        onSelect={setPicked}
       />
 
       {TABLE_ORDER.map((tableId) => (
@@ -193,6 +207,8 @@ export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
           spec={TABLES[tableId]}
           entries={visible[tableId]}
           total={sorted[tableId].length}
+          active={tableId === active}
+          searchKey={deferredQuery}
           responses={responses}
           feedback={feedback}
           onDownload={() =>
@@ -206,7 +222,7 @@ export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
 
       <div className={styles.exportAll}>
         <h3>Export all results</h3>
-        <p>All three tables in one file, with a column saying which table each row is in.</p>
+        <p>All three lists in one file, with a column saying which list each row is in.</p>
         <Button
           variant="primary"
           onClick={() =>

@@ -6,84 +6,114 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-2) var(--space-4);
-  margin-top: var(--space-4);
-  padding: var(--space-2) 0;
-  border-bottom: 1px solid var(--grey-4);
+  margin-top: var(--space-5);
+  padding: var(--space-3);
+  border: 1px solid var(--grey-4);
+  border-radius: var(--radius-lg);
   background: var(--white);
+  box-shadow: var(--shadow-sm);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  background: var(--wash);
+}
+
+/* Each tab wears the colour of its count at the top of the page. */
+.red {
+  --accent: var(--red);
+  --soft: var(--red-soft);
+}
+
+.green {
+  --accent: var(--green);
+  --soft: var(--green-soft);
+}
+
+.blue {
+  --accent: var(--blue);
+  --soft: var(--blue-soft);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.5rem;
+  padding: 0.35rem 0.9rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--grey-1);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+
+/* The chosen tab is raised, bold and underlined: not told apart by colour alone. */
+.tab[aria-selected='true'] {
+  background: var(--white);
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow:
+    inset 0 -3px 0 var(--accent),
+    var(--shadow-sm);
+}
+
+.tab:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.count {
+  padding: 0 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--soft);
+  color: var(--ink);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .search {
+  position: relative;
   display: flex;
-  flex: 1 1 22rem;
+  flex: 0 1 28rem;
   align-items: center;
   gap: var(--space-2);
+}
+
+.glass {
+  position: absolute;
+  left: 0.75rem;
+  display: flex;
+  color: var(--grey-2);
+  pointer-events: none;
 }
 
 .input {
   flex: 1;
   min-width: 0;
-  padding: 0.5rem 0.75rem;
+  padding: 0.55rem 0.75rem 0.55rem 2.4rem;
   border: 1px solid var(--grey-3);
   border-radius: var(--radius-md);
-}
-
-.jump {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-/* Each button wears the colour of the table it goes to, as the metric above it does. */
-.red {
-  --accent: var(--red);
-}
-
-.green {
-  --accent: var(--green);
-}
-
-.blue {
-  --accent: var(--blue);
-}
-
-.link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 2.25rem;
-  padding: 0.25rem 0.75rem;
-  border: 1px solid var(--grey-3);
-  border-left: 4px solid var(--accent);
-  border-radius: var(--radius-sm);
-  background: var(--white);
-  color: var(--ink);
-  font-size: 0.9rem;
-  cursor: pointer;
-  transition:
-    background-color 0.15s,
-    border-color 0.15s;
-}
-
-.link:hover {
-  border-color: var(--accent);
-  background: var(--wash);
-}
-
-.name {
-  font-weight: 600;
-}
-
-.count {
-  color: var(--grey-1);
-  font-variant-numeric: tabular-nums;
 }
 
 .summary {
   flex-basis: 100%;
   margin: 0;
   color: var(--grey-1);
-  font-size: 0.86rem;
+  font-size: var(--text-sm);
 }
 
 /* Kept in the page, not hidden, so a screen reader announces it when text arrives; it takes no
@@ -93,15 +123,19 @@
 }
 
 @media (pointer: coarse) {
-  .link {
+  .tab {
     min-height: 44px;
   }
 }
 
-/* Wrapped onto several lines on a phone the bar would cover a fifth of the screen, so there it
+/* Wrapped onto several lines on a phone the bar would cover much of the screen, so there it
    scrolls with the page. */
 @media (max-width: 700px) {
   .finder {
     position: static;
+  }
+
+  .search {
+    flex-basis: 100%;
   }
 }
