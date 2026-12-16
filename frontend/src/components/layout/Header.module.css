@@ -12,7 +12,7 @@
   gap: var(--space-3) var(--space-5);
   max-width: var(--content-width);
   margin: 0 auto;
-  padding: var(--space-3) var(--space-5);
+  padding: var(--space-3) var(--gutter);
 }
 
 .brand {

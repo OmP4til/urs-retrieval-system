@@ -55,8 +55,8 @@
   --text-xs: 0.78rem;
   --text-sm: 0.875rem;
 
-  /* Wide enough that a large screen is used, narrow enough that two columns of requirement text
-     stay readable. */
-  --content-width: 1520px;
+  /* Pages use the whole screen, whatever its shape; only the gutter grows a little with it. */
+  --content-width: none;
+  --gutter: clamp(1rem, 2vw, 2.5rem);
   --focus-ring: 0 0 0 3px rgb(227 6 19 / 35%);
 }
