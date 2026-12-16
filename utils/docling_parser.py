@@ -20,12 +20,16 @@ extractors.get_docx_comments_with_text_mapping(), independent of the parser.
 import io
 import os
 import logging
+import re
 import tempfile
 from typing import List, Optional
 
 logger = logging.getLogger(__name__)
 
 _CONVERTER = None
+
+# A cell that is exactly one requirement ID, e.g. "UR_TR-230".
+_REQUIREMENT_ID_CELL = re.compile(r'[A-Z]{2,6}(?:_[A-Z]{1,6})+[-_ ]?\d{1,4}[a-z]?')
 
 
 def _get_converter():
@@ -45,6 +49,18 @@ def is_available() -> bool:
         return True
     except Exception:
         return False
+
+
+def _is_field_with_a_list(cells: List[str]) -> bool:
+    """
+    A "label | : | value" row whose value is a list of fragments, such as the materials of
+    construction. Kept together, or each fragment would lose the label that says what it is.
+    Lines that are whole sentences (ending in a full stop) are separate requirements and stay apart.
+    """
+    if len(cells) != 3 or cells[1] != ':':
+        return False
+    lines = [line.strip() for line in cells[2].splitlines() if line.strip()]
+    return len(lines) > 1 and not any(line.endswith('.') for line in lines)
 
 
 def _rows_from_table(table) -> List[str]:
@@ -70,8 +86,51 @@ def _rows_from_table(table) -> List[str]:
         for text in ordered:
             if not deduped or deduped[-1] != text:
                 deduped.append(text)
+        # A row with its own requirement ID is one requirement, however many lines its cells
+        # have. Left on separate lines, everything after the first would lose the ID and the
+        # "Mandatory" column. Other rows keep their lines: one cell can list many requirements.
+        if any(_REQUIREMENT_ID_CELL.fullmatch(text) for text in deduped):
+            deduped = [' '.join(text.split()) for text in deduped]
+        elif _is_field_with_a_list(deduped):
+            deduped = deduped[:2] + ['; '.join(line.strip() for line in deduped[2].splitlines() if line.strip())]
         if deduped:
             lines.append(' | '.join(deduped))
+    return lines
+
+
+def _is_table(node) -> bool:
+    return getattr(getattr(node, 'data', None), 'table_cells', None) is not None
+
+
+def _inside_table(item, doc) -> bool:
+    """Whether a text item is the content of a table cell (at any depth)."""
+    parent = getattr(item, 'parent', None)
+    while parent is not None:
+        node = parent.resolve(doc)
+        if _is_table(node):
+            return True
+        parent = getattr(node, 'parent', None)
+    return False
+
+
+def _lines_in_reading_order(doc) -> List[str]:
+    """
+    One line per paragraph and one per table row, in the order the document has them.
+
+    Docling lists the text inside a table cell both as a text item of its own and as part of
+    the table. Only the table is read, or everything in a table appears twice. Reading in order
+    also keeps each table row under the heading it follows. A blank line sets each table apart,
+    so RequirementStructurer does not glue the text around it onto its rows; paragraphs stay on
+    adjacent lines, so a list keeps the sentence that introduces it.
+    """
+    lines = []
+    for item, _level in doc.iterate_items():
+        if _is_table(item):
+            lines.extend([''] + _rows_from_table(item) + [''])
+        elif not _inside_table(item, doc):
+            text = (getattr(item, 'text', '') or '').strip()
+            if text:
+                lines.append(text)
     return lines
 
 
@@ -82,17 +141,7 @@ def parse_document(file_path: str) -> str:
     Raises whatever Docling raises; callers decide whether to fall back.
     """
     doc = _get_converter().convert(source=file_path).document
-
-    lines = []
-    for item in doc.texts:
-        text = (getattr(item, 'text', '') or '').strip()
-        if text:
-            lines.append(text)
-
-    for table in doc.tables:
-        lines.extend(_rows_from_table(table))
-
-    result = '\n'.join(lines)
+    result = '\n'.join(_lines_in_reading_order(doc)).strip()
     logger.info("Docling parsed %s -> %d characters", os.path.basename(file_path), len(result))
     return result
 

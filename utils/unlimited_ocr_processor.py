@@ -833,6 +833,7 @@ class RequirementStructurer:
         re.compile(r'[\d.]+\s*(?:mm|cm|kg|g|ml|bar|psi|kw|kva|hz|rpm|ppm|lpm|cfm|'
                    r'°c|deg\s*c|%|µm|um|nm|mbar)\b', re.I),
         re.compile(r'\bcompl(?:y|iant|iance)\b|\bin accordance with\b|\bas per\b|\bconform', re.I),
+        re.compile(r'\bmaterials? of construction\b|\bMOC\b', re.I),
     ]
 
     CATEGORIES = [
@@ -900,7 +901,8 @@ class RequirementStructurer:
             if priority is None:
                 continue
 
-            key = re.sub(r'\W+', '', statement.lower())[:160]
+            # The whole text: two rows that open the same way can end differently.
+            key = re.sub(r'\W+', '', statement.lower())
             if key in seen:
                 continue
             seen.add(key)
@@ -960,10 +962,18 @@ class RequirementStructurer:
             # carry no outer pipes.
             if '|' in stripped:
                 flush()
+                if self._is_header_row(stripped) or self._is_identity_field(stripped):
+                    continue
                 # Score against the whole original row so status cells such as
                 # "Required" still register, but store only the readable part.
                 readable = self._clean_table_row(stripped)
-                if readable:
+                if len(readable) > self.MAX_LEN:
+                    # Too long to be one requirement, and a row that is too long would be
+                    # dropped whole: take its sentences one by one. Each is still judged by
+                    # the whole row, which is what says it is a requirement.
+                    for part in self._split_long_row(readable):
+                        candidates.append((part, stripped, state['section'], True))
+                elif readable:
                     candidates.append((readable, stripped, state['section'], True))
                 continue
 
@@ -984,6 +994,70 @@ class RequirementStructurer:
             if statement:
                 cleaned.append((statement, scoring_text, section))
         return cleaned
+
+    # Words that head a table column. A row made only of these names the columns and asks for nothing.
+    HEADER_CELLS = frozenset((
+        'sr no', 's no', 'sl no', 'sr', 'no', 'number', 'item', 'description', 'particulars',
+        'requirement', 'requirements', 'requirement description', 'details', 'document details',
+        'required', 'mandatory', 'desirable', 'mandatory desirable', 'vendor comment',
+        'vendor comments', 'vendor response', 'comment', 'comments', 'remarks', 'compliance',
+        'abbreviation', 'full form', 'function', 'department', 'name', 'name and designation',
+        'sign and date', 'signature', 'date', 'current document', 'previous document',
+        'revision history', 'parameter', 'specification', 'unit', 'value',
+    ))
+
+    # Form fields that say which machine or document this is. They are answers, not requirements.
+    IDENTITY_LABELS = frozenset((
+        'name of equipment system', 'name of equipment', 'name of system', 'equipment name', 'name',
+        'preferred make', 'preferred model', 'preferred model no', 'model no', 'model number',
+        'supplier s name', 'supplier name', 'required number', 'urs number', 'urs no',
+        'department', 'area', 'location',
+    ))
+
+    @staticmethod
+    def _plain_cell(cell: str) -> str:
+        """Lower case, letters and digits only: "Sr. No." and "( / )" become "sr no" and ""."""
+        return ' '.join(re.findall(r'[a-z0-9]+', cell.lower()))
+
+    def _is_header_row(self, line: str) -> bool:
+        words = [w for w in (self._plain_cell(c) for c in line.split('|')) if w]
+        return len(words) >= 2 and all(w in self.HEADER_CELLS for w in words)
+
+    def _is_identity_field(self, line: str) -> bool:
+        """
+        A "label | : | value" row naming the equipment, e.g. "Preferred make | : | ACG". The
+        lone ":" column is what marks a form field, so a requirement table that happens to have a
+        "Make" column is not affected.
+        """
+        cells = [c.strip() for c in line.split('|')]
+        return (len(cells) >= 2 and cells[1] == ':'
+                and self._plain_cell(cells[0]) in self.IDENTITY_LABELS)
+
+    # A row's leading cells ("UR_SM-06 - Data storage") are repeated in front of each of its
+    # sentences when it is split, so a sentence still says what it is about.
+    MAX_ROW_LABEL = 200
+
+    def _split_long_row(self, readable: str) -> List[str]:
+        cells = readable.split(' - ')
+        longest = max(range(len(cells)), key=lambda i: len(cells[i]))
+        label = ' - '.join(cells[:longest])
+        if not label or len(label) > self.MAX_ROW_LABEL:
+            label, body = '', readable
+        else:
+            body = ' - '.join(cells[longest:])
+        room = self.MAX_LEN - (len(label) + 3 if label else 0)
+
+        parts = []
+        for sentence in self._split_sentences(body):
+            # A "sentence" with no punctuation to split at is cut between words, not lost.
+            while len(sentence) > room:
+                cut = sentence.rfind(' ', 0, room)
+                cut = cut if cut > 0 else room
+                parts.append(sentence[:cut].strip())
+                sentence = sentence[cut:].strip()
+            if sentence:
+                parts.append(sentence)
+        return ['{} - {}'.format(label, part) if label else part for part in parts]
 
     def _clean_table_row(self, line: str) -> str:
         """
