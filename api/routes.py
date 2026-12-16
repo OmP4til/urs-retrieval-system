@@ -2,7 +2,8 @@
 
 import asyncio
 import json
-from typing import List
+import logging
+from typing import List, Optional
 
 from fastapi import (APIRouter, File, Form, HTTPException, Query, Request, Response,
                      UploadFile, WebSocket, WebSocketDisconnect)
@@ -12,10 +13,12 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from api import schemas
 from utils import jobs, uploads
 from utils.comment_format import extract_clean_comments
+from utils.document_profiles import MAX_CUSTOMER_CHARS, clean_customer, customer_names
 from utils.ingest import MODE_MATCH, MODE_STORE, MODES
 from utils.responses import DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT
 
 router = APIRouter(prefix="/api")
+logger = logging.getLogger(__name__)
 
 # How often the event stream re-reads a job's state.
 EVENT_POLL_SECONDS = 1.0
@@ -71,9 +74,53 @@ async def master_database(request: Request):
 # --------------------------------------------------------------------------- #
 # Documents
 # --------------------------------------------------------------------------- #
+def _machine_types(chosen: List[str]) -> List[str]:
+    """The chosen machine types as config spells them, in its order. 422 for one not on the list."""
+    from config import MACHINE_TYPES
+    wanted = {value.strip().casefold() for value in chosen if value.strip()}
+    known = {value.casefold(): value for value in MACHINE_TYPES}
+    unknown = sorted({value.strip() for value in chosen
+                      if value.strip() and value.strip().casefold() not in known})
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Unknown machine type: {', '.join(unknown)}")
+    return [value for value in MACHINE_TYPES if value.casefold() in wanted]
+
+
+def _profiles_or_empty(svc: jobs.Services) -> dict:
+    """The profiles, or none: a list of documents is still worth showing without them."""
+    try:
+        return svc.profiles.all()
+    except Exception:  # noqa: BLE001
+        logger.warning("Customer and machine types could not be read", exc_info=True)
+        return {}
+
+
+@router.get("/profile-options", response_model=schemas.ProfileOptions)
+async def profile_options(request: Request):
+    """The customers already on file and the machine types to choose from."""
+    from config import MACHINE_TYPES
+    profiles = await run_in_threadpool(_profiles_or_empty, _services(request))
+    return {'customers': customer_names(profiles), 'machine_types': list(MACHINE_TYPES)}
+
+
 @router.get("/documents", response_model=List[schemas.Document])
 async def list_documents(request: Request):
-    return await run_in_threadpool(_services(request).repository.list_documents)
+    svc = _services(request)
+    documents = await run_in_threadpool(svc.repository.list_documents)
+    profiles = await run_in_threadpool(_profiles_or_empty, svc)
+    return [{**document, **profiles.get(document['name'], {})} for document in documents]
+
+
+@router.put("/documents/{document_id}/profile", response_model=schemas.DocumentProfile)
+async def save_profile(request: Request, document_id: int, body: schemas.ProfileBody):
+    """
+    Say who a stored document is from and what machines it is about. An empty customer leaves
+    the one on file; the machine types are replaced by those sent.
+    """
+    machines = _machine_types(body.machine_types)
+    document = await _require_document(request, document_id)
+    return await run_in_threadpool(
+        _services(request).profiles.save, document['name'], body.customer, machines)
 
 
 @router.get("/documents/{document_id}/requirements", response_model=List[schemas.Requirement])
@@ -101,13 +148,18 @@ async def document_requirements(request: Request, document_id: int,
 async def upload_document(request: Request, response: Response,
                           file: UploadFile = File(...),
                           mode: str = Form(MODE_MATCH),
-                          force: bool = Form(False)):
+                          force: bool = Form(False),
+                          customer: Optional[str] = Form(None, max_length=MAX_CUSTOMER_CHARS),
+                          machine_types: Optional[List[str]] = Form(None)):
     """
     Upload a document to read, store and (by default) match.
 
     ``mode`` is ``match`` (store, then match), ``store`` (store only) or
     ``comments`` (read the reviewers' comments, store nothing). Returns at once
     with a job to follow; the file is read by a worker.
+
+    ``customer`` and ``machine_types`` say whose URS this is and what it asks for, so matching
+    looks at that customer's earlier documents first. They are kept for the two saving modes.
 
     A file whose name is already stored is not read again unless ``force`` is
     set: ``match`` goes straight to matching the stored
@@ -121,6 +173,11 @@ async def upload_document(request: Request, response: Response,
         name = uploads.clean_document_name(file.filename)
         extension = uploads.validate_extension(name)
         existing = await run_in_threadpool(svc.repository.get_document_by_name, name)
+
+        # Filed before any job is queued, so the match that follows can read it.
+        machines = _machine_types(machine_types or [])
+        if mode in (MODE_MATCH, MODE_STORE) and (clean_customer(customer) or machines):
+            await run_in_threadpool(svc.profiles.save, name, customer, machines or None)
 
         if existing and not force and mode in (MODE_MATCH, MODE_STORE):
             if mode == MODE_STORE:

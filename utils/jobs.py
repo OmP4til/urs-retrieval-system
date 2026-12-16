@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional
 
 import procrastinate
 
+from utils.document_profiles import preference_for
 from utils.matching_service import match_requirements
 
 logger = logging.getLogger(__name__)
@@ -88,8 +89,9 @@ class Services:
 
     def __init__(self, repository=None, store=None, master_db=None, vectorstore=None,
                  processor=None, uploads_dir=None, responses=None, master_statistics=None,
-                 feedback=None, abbreviations=None):
+                 feedback=None, abbreviations=None, profiles=None):
         self._repository = repository
+        self._profiles = profiles
         self._abbreviations = abbreviations
         self._feedback = feedback
         self._store = store
@@ -148,6 +150,14 @@ class Services:
             from utils.abbreviations import AbbreviationStore
             self._abbreviations = AbbreviationStore()
         return self._abbreviations
+
+    @property
+    def profiles(self):
+        """Each document's customer and machine types (see utils/document_profiles.py)."""
+        if self._profiles is None:
+            from utils.document_profiles import DocumentProfileStore
+            self._profiles = DocumentProfileStore()
+        return self._profiles
 
     @property
     def uploads_dir(self):
@@ -290,9 +300,19 @@ def match_document(context, document_id: int) -> None:
             logger.warning("Reviewer verdicts could not be loaded; matching without them: %s", exc)
             memory = None
 
+        # Whose URS this is, so that customer's earlier documents are looked at first. As with
+        # the verdicts, not being able to read it must not stop the match.
+        try:
+            preference = preference_for(document['name'], svc.profiles.all())
+        except Exception as exc:
+            logger.warning("Customer and machine types could not be loaded; "
+                           "matching without them: %s", exc)
+            preference = None
+
         report = match_requirements(requirements, document['name'],
                                     master_db=svc.master_db, vectorstore=vectorstore,
-                                    progress=on_progress, embeddings=embeddings, feedback=memory)
+                                    progress=on_progress, embeddings=embeddings, feedback=memory,
+                                    preference=preference)
         svc.store.save_result(job_id, {
             'document': {'id': document['id'], 'name': document['name']},
             **report.to_dict(),

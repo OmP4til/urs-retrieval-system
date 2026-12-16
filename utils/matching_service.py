@@ -8,20 +8,29 @@ is already answered:
     Layer 2  Historical store (PostgreSQL + pgvector)    -> Historical Matches
     neither                                              -> No Match
 
-Layer 1 wins outright: the master database is the authoritative source, so a
-requirement it answers never reaches Layer 2. Every requirement therefore lands
+Layer 1 wins over Layer 2: the master database is the authoritative source, so a
+requirement it answers never reaches the general history. Every requirement lands
 in exactly one table and the three counts always sum to the total.
+
+One thing comes before the master database: what was already said to the same
+customer. When a document's customer is known, a good match with a comment in that
+customer's earlier documents is used first, because Glatt may offer one customer
+something it would not offer another. A good match there with no comment comes
+after the master database but before anyone else's history.
 
 This module deliberately imports no UI, no model and no database driver. The
 master database and the vector store are passed in, which is what lets the
 API workers and the unit tests share one implementation.
 """
 
+import logging
 from dataclasses import dataclass, asdict, field
 from typing import Any, Callable, Dict, List, Optional
 
-from utils.comment_format import format_comments_inline
+from utils.comment_format import extract_clean_comments, format_comments_inline
 from utils.feedback import KIND_CONFIRMED, requirement_key
+
+logger = logging.getLogger(__name__)
 
 LAYER_MASTER = "master"
 LAYER_HISTORICAL = "historical"
@@ -67,6 +76,11 @@ class MatchRow:
     # Set when a reviewer's earlier verdict decided this row: "confirmed" (this very requirement
     # and match were confirmed) or "learned" (a near-identical requirement was).
     feedback: Optional[str] = None
+    # Whose document a historical match came from, when that is known, and whether it is the
+    # same customer as the document being matched or about the same kind of machine.
+    match_customer: Optional[str] = None
+    same_customer: bool = False
+    same_machine: bool = False
 
     def to_display_dict(self) -> Dict[str, Any]:
         """
@@ -113,6 +127,8 @@ class MatchReport:
     rows: List[MatchRow] = field(default_factory=list)
     # How reviewers' verdicts shaped this run; empty when none were consulted.
     learning: Dict[str, Any] = field(default_factory=dict)
+    # Whose earlier work was looked at first; empty when the document has no profile.
+    preference: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def deviation(self) -> List[MatchRow]:
@@ -156,6 +172,8 @@ class MatchReport:
         }
         if self.learning:
             out['learning'] = self.learning
+        if self.preference:
+            out['preference'] = self.preference
         return out
 
 
@@ -175,6 +193,79 @@ def _row_for(req: Dict[str, Any]) -> MatchRow:
     )
 
 
+def _best(results, excluded):
+    """The highest scoring candidate a reviewer has not rejected, or None."""
+    best = None
+    for result in results or []:
+        if excluded and requirement_key(result.get('requirement')) in excluded:
+            continue
+        if best is None or result.get('similarity_score', 0) > best.get('similarity_score', 0):
+            best = result
+    return best
+
+
+def _was_answered(candidate) -> bool:
+    """Whether anything readable was said about a stored requirement."""
+    return any(c.get('text', '').strip() for c in extract_clean_comments(candidate.get('comments')))
+
+
+def _preferred_candidates(vectorstore, documents, requirements, vectors, excluded, wanted,
+                          document_name, minimum) -> Dict[int, Dict[str, Any]]:
+    """
+    For each requirement in ``wanted``, a match in ``documents`` scoring at least ``minimum``:
+    the best one something was said about, or failing that the best one.
+    """
+    if vectorstore is None or not documents or not wanted:
+        return {}
+    extra = min(max(len(excluded[i]) for i in wanted), 20)
+    options = dict(top_k=5 + extra, threshold=minimum - 0.005, only_documents=documents,
+                   exclude_document=document_name)
+    try:
+        if all(vectors[i] is not None for i in wanted) and hasattr(vectorstore, 'search_by_vectors'):
+            found = vectorstore.search_by_vectors([vectors[i] for i in wanted], **options)
+        else:
+            found = [vectorstore.search_similar_requirements(
+                query=requirements[i]['text'], **options) for i in wanted]
+    except Exception:
+        logger.warning("The preferred documents could not be searched", exc_info=True)
+        return {}
+
+    chosen = {}
+    for i, results in zip(wanted, found):
+        commented = [r for r in results or [] if _was_answered(r)]
+        best = _best(commented, excluded[i])
+        if best is None or score_for_display(best['similarity_score']) < minimum:
+            best = _best(results, excluded[i])
+        if best is not None and score_for_display(best['similarity_score']) >= minimum:
+            chosen[i] = best
+    return chosen
+
+
+def _use_history(row: MatchRow, candidate: Dict[str, Any], accept_at: float) -> None:
+    row.layer = LAYER_HISTORICAL
+    row.matched_requirement = candidate['requirement']
+    row.match_source = candidate.get('document_name', 'Unknown')
+    # Comments come from the matched row itself. (An earlier version re-found it by text
+    # across every stored requirement, which could pick another document's copy of the
+    # same sentence.)
+    row.comments = format_comments_inline(candidate.get('comments')) or 'No comments'
+    row.similarity = float(candidate.get('similarity_score', 0))
+    row.match_type = 'semantic'
+    row.accepted = score_for_display(row.similarity) >= accept_at
+
+
+def _label_sources(rows: List[MatchRow], preference: Dict[str, Any]) -> None:
+    """Say whose document each historical match came from."""
+    customers = preference['customers_by_document']
+    same_customer = set(preference['customer_documents'])
+    same_machine = set(preference['machine_documents'])
+    for row in rows:
+        if row.layer == LAYER_HISTORICAL:
+            row.match_customer = customers.get(row.match_source)
+            row.same_customer = row.match_source in same_customer
+            row.same_machine = row.match_source in same_machine
+
+
 def match_requirements(requirements: List[Dict[str, Any]],
                        document_name: str,
                        master_db=None,
@@ -186,7 +277,9 @@ def match_requirements(requirements: List[Dict[str, Any]],
                        top_k: int = 3,
                        progress: Optional[ProgressCallback] = None,
                        embeddings: Optional[Dict[Any, Any]] = None,
-                       feedback=None) -> MatchReport:
+                       feedback=None,
+                       preference: Optional[Dict[str, Any]] = None,
+                       preferred_threshold: Optional[float] = None) -> MatchReport:
     """
     Match every requirement against the master database, then the history.
 
@@ -214,6 +307,10 @@ def match_requirements(requirements: List[Dict[str, Any]],
             reviewer confirmed is used as it was confirmed, a match marked incorrect is not offered
             again, near-identical requirements inherit both, and - unless ``historical_threshold``
             is given - the historical accept threshold is the one the verdicts support.
+        preference: optional ``preference_for(...)`` from utils/document_profiles.py. A match of
+            at least ``preferred_threshold`` in the same customer's documents is used ahead of
+            any better score elsewhere, and ahead of the master database too if something was
+            said about it. After those, a commented one about the same kind of machine.
 
     One failing requirement never aborts the run: it becomes a row carrying an
     ``error`` and is listed under No Match.
@@ -271,8 +368,34 @@ def match_requirements(requirements: List[Dict[str, Any]],
 
     # Matches reviewers rejected, per requirement.
     excluded = [feedback.rejected_for(keys[i], vectors[i], requirements[i]['text'])
-                if feedback is not None and not settled[i]
-                else set() for i in range(total)]
+                if feedback is not None else set() for i in range(total)]
+
+    # ---- What was already said to this customer ----------------------- #
+    same_customer: Dict[int, Dict[str, Any]] = {}
+    same_machine: Dict[int, Dict[str, Any]] = {}
+    if preference:
+        if preferred_threshold is None:
+            from config import CUSTOMER_MATCH_THRESHOLD
+            preferred_threshold = CUSTOMER_MATCH_THRESHOLD
+        minimum = max(preferred_threshold, historical_threshold)
+        # A confirmation made for this customer (or for no known one) stands. One made on another
+        # customer's document gives way to what this customer was told.
+        others = {name for name in preference['customers_by_document']
+                  if name not in preference['customer_documents']}
+        wanted = [i for i in range(total) if not settled[i] or rows[i].match_source in others]
+        same_customer = _preferred_candidates(
+            vectorstore, preference['customer_documents'], requirements, vectors, excluded,
+            wanted, document_name, minimum)
+        for i, candidate in same_customer.items():
+            # Something said to this customer comes before every other source. A match with
+            # nothing said about it waits: the master database may hold the answer.
+            if not _was_answered(candidate):
+                continue
+            if settled[i]:
+                learning['confirmed' if rows[i].feedback == KIND_CONFIRMED else 'inherited'] -= 1
+                rows[i] = _row_for(requirements[i])
+            _use_history(rows[i], candidate, historical_threshold)
+            settled[i] = True
 
     # ---- Layer 1: master database -------------------------------------- #
     if master_db is not None:
@@ -307,6 +430,11 @@ def match_requirements(requirements: List[Dict[str, Any]],
     # Only requirements nothing answered yet. Searching for the rest as well would put one
     # requirement in two tables.
     pending = [i for i in range(total) if not settled[i] and not rows[i].error]
+
+    if preference:
+        same_machine = _preferred_candidates(
+            vectorstore, preference['machine_documents'], requirements, vectors, excluded,
+            pending, document_name, minimum)
 
     # Candidates a reviewer rejected are dropped after the search, so ask for that many extra.
     extra = min(max((len(excluded[i]) for i in pending), default=0), 20)
@@ -344,27 +472,22 @@ def match_requirements(requirements: List[Dict[str, Any]],
                         learning['candidates_excluded'] += 1
                     results = kept[:top_k]
 
-                best, best_score = None, 0.0
-                for result in results or []:
-                    score = result.get('similarity_score', 0)
-                    if score > best_score:
-                        best, best_score = result, score
-
-                if best is not None and best_score >= search_threshold:
-                    row.layer = LAYER_HISTORICAL
-                    row.matched_requirement = best['requirement']
-                    row.match_source = best.get('document_name', 'Unknown')
-                    # Comments come from the matched row itself. (An earlier
-                    # version re-found it by text across every stored
-                    # requirement, which could pick another document's copy of
-                    # the same sentence.)
-                    row.comments = format_comments_inline(best.get('comments')) or 'No comments'
-                    row.similarity = float(best_score)
-                    row.match_type = 'semantic'
-                    row.accepted = score_for_display(best_score) >= historical_threshold
+                best = same_customer.get(i) or same_machine.get(i) or _best(results, ())
+                if best is not None and best.get('similarity_score', 0) >= search_threshold:
+                    _use_history(row, best, historical_threshold)
             except Exception as e:
                 row.error = str(e)
         if progress:
             progress("historical", done, len(pending))
 
-    return MatchReport(rows=rows, learning=learning)
+    summary: Dict[str, Any] = {}
+    if preference:
+        _label_sources(rows, preference)
+        summary = {
+            'customer': preference['customer'],
+            'machine_types': preference['machine_types'],
+            'customer_documents': len(preference['customer_documents']),
+            'machine_documents': len(preference['machine_documents']),
+            'from_customer': sum(1 for r in rows if r.same_customer and r.accepted),
+        }
+    return MatchReport(rows=rows, learning=learning, preference=summary)

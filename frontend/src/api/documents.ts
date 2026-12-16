@@ -31,12 +31,23 @@ export interface UploadOptions {
   file: File
   mode: Mode
   force: boolean
+  /** Who the URS is from and what machines it asks for. */
+  customer?: string
+  machineTypes?: readonly string[]
 }
 
-export function uploadDocument({ file, mode, force }: UploadOptions): Promise<UploadAccepted> {
+export function uploadDocument({
+  file,
+  mode,
+  force,
+  customer,
+  machineTypes = [],
+}: UploadOptions): Promise<UploadAccepted> {
   const form = new FormData()
   form.append('file', file)
   form.append('mode', mode)
   form.append('force', String(force))
+  if (customer) form.append('customer', customer)
+  for (const type of machineTypes) form.append('machine_types', type)
   return request<UploadAccepted>('/documents', { method: 'POST', body: form })
 }

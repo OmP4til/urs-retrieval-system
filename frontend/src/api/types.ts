@@ -27,6 +27,19 @@ export interface DocumentSummary {
   id: number
   name: string
   requirement_count: number
+  /** Who the URS is from, if anyone has said. */
+  customer?: string | null
+  machine_types?: string[]
+}
+
+export interface DocumentProfile {
+  customer: string | null
+  machine_types: string[]
+}
+
+export interface ProfileOptions {
+  customers: string[]
+  machine_types: string[]
 }
 
 export interface RequirementComment {
@@ -101,6 +114,10 @@ export interface MatchRow {
    * made before verdicts existed.
    */
   feedback?: 'confirmed' | 'learned' | null
+  /** Whose document a historical match came from, when known. Absent in older results. */
+  match_customer?: string | null
+  same_customer?: boolean
+  same_machine?: boolean
 }
 
 export interface MatchCounts {
@@ -132,6 +149,17 @@ export interface LearningInfo {
   }
 }
 
+/** Whose earlier work was looked at first. Absent when the document had no details. */
+export interface PreferenceInfo {
+  customer: string | null
+  machine_types: string[]
+  /** Other documents from the same customer, and about the same kind of machine. */
+  customer_documents: number
+  machine_documents: number
+  /** Requirements matched from the same customer's documents. */
+  from_customer: number
+}
+
 /** Result of a match job. */
 export interface MatchResult {
   document: DocumentRef
@@ -140,6 +168,7 @@ export interface MatchResult {
   historical: MatchRow[]
   no_match: MatchRow[]
   learning?: LearningInfo
+  preference?: PreferenceInfo
 }
 
 /** Result of an upload job in `match` or `store` mode. */

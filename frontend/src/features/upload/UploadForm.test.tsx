@@ -20,6 +20,8 @@ function setup(props: Partial<Parameters<typeof UploadForm>[0]> = {}, { applyAcc
 
 const docx = () => new File(['x'], 'Spec.docx')
 
+const customerBox = () => screen.getByRole('combobox', { name: 'Customer name' })
+
 describe('UploadForm', () => {
   it('cannot be submitted before a file is chosen', () => {
     setup()
@@ -29,6 +31,7 @@ describe('UploadForm', () => {
   it('submits the chosen file with the default mode and force off', async () => {
     const { onSubmit, user, fileInput } = setup()
     await user.upload(fileInput(), docx())
+    await user.type(customerBox(), 'Zydus')
     await user.click(screen.getByRole('button', { name: 'Upload and process' }))
 
     expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -36,6 +39,8 @@ describe('UploadForm', () => {
     expect(submission.file.name).toBe('Spec.docx')
     expect(submission.mode).toBe('match')
     expect(submission.force).toBe(false)
+    expect(submission.customer).toBe('Zydus')
+    expect(submission.machineTypes).toEqual([])
   })
 
   it('submits the mode and force flag the user picked', async () => {
@@ -43,6 +48,7 @@ describe('UploadForm', () => {
     await user.upload(fileInput(), docx())
     await user.click(screen.getByRole('radio', { name: /Extract and store/ }))
     await user.click(screen.getByRole('checkbox', { name: /Force reprocess/ }))
+    await user.type(customerBox(), 'Zydus')
     await user.click(screen.getByRole('button', { name: 'Upload and process' }))
 
     const [submission] = onSubmit.mock.calls[0] as [UploadSubmission]
@@ -109,6 +115,7 @@ describe('UploadForm', () => {
     await user.click(screen.getByRole('button', { name: 'Remove file' }))
     // The picker is a fresh one with nothing remembered, so the same file is reported again.
     await user.upload(fileInput(), wrong)
+    await user.type(customerBox(), 'Zydus')
     await user.click(screen.getByRole('button', { name: 'Upload and process' }))
 
     expect(onSubmit).toHaveBeenCalledTimes(1)
@@ -134,5 +141,44 @@ describe('UploadForm', () => {
 
     rerender(tree(true))
     expect(screen.getByRole('button', { name: 'Remove file' })).toBeDisabled()
+  })
+
+  const OPTIONS = { customers: ['Zydus', 'Cipla'], machine_types: ['Coater', 'Granulator'] }
+
+  it('will not upload until the customer and a machine type are given', async () => {
+    const { onSubmit, user, fileInput } = setup({ options: OPTIONS })
+    const button = () => screen.getByRole('button', { name: 'Upload and process' })
+    await user.upload(fileInput(), docx())
+    expect(button()).toBeDisabled()
+    expect(screen.getByText('Enter the customer name to upload.')).toBeInTheDocument()
+
+    await user.type(customerBox(), 'zydus')
+    expect(screen.getByText(/Zydus is on file/)).toBeInTheDocument()
+    expect(screen.getByText('Choose at least one machine type to upload.')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('checkbox', { name: 'Granulator' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Coater' }))
+    await user.click(button())
+
+    const [submission] = onSubmit.mock.calls[0] as [UploadSubmission]
+    expect(submission.customer).toBe('zydus')
+    expect(submission.machineTypes).toEqual(['Coater', 'Granulator'])
+  })
+
+  it('says when a name is new', async () => {
+    const { user } = setup({ options: OPTIONS })
+    await user.type(customerBox(), 'Novugen')
+    expect(screen.getByText(/New customer/)).toBeInTheDocument()
+  })
+
+  it('does not ask whose document it is when only reading comments', async () => {
+    const { onSubmit, user, fileInput } = setup({ options: OPTIONS })
+    await user.upload(fileInput(), docx())
+    await user.click(screen.getByRole('radio', { name: /Comments and responses/ }))
+    expect(screen.queryByRole('combobox', { name: 'Customer name' })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Upload and process' }))
+    const [submission] = onSubmit.mock.calls[0] as [UploadSubmission]
+    expect(submission.customer).toBe('')
   })
 })

@@ -67,3 +67,22 @@
   text-align: right !important;
   font-variant-numeric: tabular-nums;
 }
+
+.unset {
+  color: var(--grey-1);
+  font-style: italic;
+}
+
+/* Stays a readable width however wide the table is. */
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 40rem;
+  padding: var(--space-2) 0;
+}
+
+.editorActions {
+  display: flex;
+  gap: var(--space-3);
+}

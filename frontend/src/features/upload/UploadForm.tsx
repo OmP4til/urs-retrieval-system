@@ -1,7 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 
-import type { Mode } from '@/api'
+import type { Mode, ProfileOptions } from '@/api'
+import { ProfileFields } from '@/components/profile/ProfileFields'
 import { Button, ErrorBanner } from '@/components/ui'
 
 import { FileDropzone } from './FileDropzone'
@@ -13,6 +14,9 @@ export interface UploadSubmission {
   file: File
   mode: Mode
   force: boolean
+  /** Empty when only the comments are being read, which stores nothing. */
+  customer: string
+  machineTypes: string[]
 }
 
 interface UploadFormProps {
@@ -22,6 +26,8 @@ interface UploadFormProps {
   serverError?: string | null
   /** Told whenever the chosen file changes (or is cleared), so a preview can follow it. */
   onFileChange?: (file: File | null) => void
+  /** The customers on file and the machine types; undefined until the server has said. */
+  options?: ProfileOptions
 }
 
 export function UploadForm({
@@ -29,10 +35,13 @@ export function UploadForm({
   isSubmitting,
   serverError = null,
   onFileChange,
+  options,
 }: UploadFormProps) {
   const [file, setFile] = useState<File | null>(null)
   const [mode, setMode] = useState<Mode>('match')
   const [force, setForce] = useState(false)
+  const [customer, setCustomer] = useState('')
+  const [machineTypes, setMachineTypes] = useState<string[]>([])
   // Changing this starts the file picker afresh. A picker that has already held a file will not
   // report the very same file chosen again, which is exactly what someone who removed a wrong
   // file and then changes their mind would do.
@@ -56,11 +65,25 @@ export function UploadForm({
 
   // Derived from the file, not stored: it can never disagree with it.
   const fileProblem = file ? validateFile(file) : null
-  const canSubmit = file !== null && fileProblem === null && !isSubmitting
+  // Only a mode that stores the document needs to know whose it is.
+  const describes = mode !== 'comments'
+  const needsMachine = (options?.machine_types.length ?? 0) > 0
+  let missing: string | null = null
+  if (describes && customer.trim() === '') missing = 'Enter the customer name to upload.'
+  else if (describes && needsMachine && machineTypes.length === 0)
+    missing = 'Choose at least one machine type to upload.'
+  const canSubmit = file !== null && fileProblem === null && missing === null && !isSubmitting
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (file && canSubmit) onSubmit({ file, mode, force })
+    if (!file || !canSubmit) return
+    onSubmit({
+      file,
+      mode,
+      force,
+      customer: describes ? customer.trim() : '',
+      machineTypes: describes ? machineTypes : [],
+    })
   }
 
   return (
@@ -77,6 +100,17 @@ export function UploadForm({
       </div>
       {fileProblem ? (
         <ErrorBanner title="This file cannot be uploaded">{fileProblem}</ErrorBanner>
+      ) : null}
+
+      {describes ? (
+        <ProfileFields
+          customer={customer}
+          machineTypes={machineTypes}
+          options={options}
+          onCustomerChange={setCustomer}
+          onMachineTypesChange={setMachineTypes}
+          disabled={isSubmitting}
+        />
       ) : null}
 
       <fieldset className={styles.modes} disabled={isSubmitting}>
@@ -121,6 +155,7 @@ export function UploadForm({
         <Button type="submit" variant="primary" disabled={!canSubmit}>
           {isSubmitting ? 'Uploading…' : 'Upload and process'}
         </Button>
+        {file && missing ? <p className={styles.description}>{missing}</p> : null}
       </div>
     </form>
   )

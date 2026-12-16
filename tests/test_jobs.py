@@ -28,6 +28,7 @@ from test_ingest import OTHERS, make_docx
 from test_matching_service import FakeMaster, FakeStore, hist_hit, master_hit
 from utils import jobs
 from utils.abbreviations import InMemoryAbbreviationStore
+from utils.document_profiles import InMemoryDocumentProfileStore
 from utils.feedback import InMemoryFeedbackStore
 from utils.job_store import InMemoryJobStore
 from utils.responses import InMemoryResponseStore
@@ -105,7 +106,7 @@ class IngestStore(FakeStore):
 
 
 def make_services(store=None, master=None, vectorstore=None, processor=None, feedback=None,
-                  abbreviations=None):
+                  abbreviations=None, profiles=None):
     services = jobs.Services(repository=FakeRepository(),
                              store=store or InMemoryJobStore(),
                              master_db=master or FakeMaster({'A': master_hit()}),
@@ -113,7 +114,8 @@ def make_services(store=None, master=None, vectorstore=None, processor=None, fee
                              processor=processor or UnlimitedOCRProcessor(lazy=True),
                              responses=InMemoryResponseStore(),
                              feedback=feedback or InMemoryFeedbackStore(),
-                             abbreviations=abbreviations or InMemoryAbbreviationStore())
+                             abbreviations=abbreviations or InMemoryAbbreviationStore(),
+                             profiles=profiles or InMemoryDocumentProfileStore())
     # A real temporary directory for uploads; it is removed when the services are dropped.
     services._tmp = tempfile.TemporaryDirectory()
     services._uploads_dir = Path(services._tmp.name)
@@ -482,7 +484,7 @@ def pdf_services(load_error=None):
     base = make_services(processor=FakePdfProcessor(events, load_error))
     services = RecordingServices(repository=base._repository, store=base._store, master_db=base._master_db,
                                  vectorstore=base._vectorstore, processor=base._processor,
-                                 responses=base._responses)
+                                 responses=base._responses, profiles=base._profiles)
     services._tmp = base._tmp
     services._uploads_dir = base._uploads_dir
     services.events = events
@@ -561,6 +563,57 @@ def test_job_summary_combines_the_job_and_its_progress():
 
 
 # --------------------------------------------------------------------------- #
+# --------------------------------------------------------------------------- #
+# Customer and machine type
+# --------------------------------------------------------------------------- #
+class PreferenceStore(IngestStore):
+    def search_similar_requirements(self, query, top_k, threshold, exclude_document,
+                                    only_documents=None):
+        found = super().search_similar_requirements(query, top_k, threshold, exclude_document)
+        if only_documents is not None:
+            found = [r for r in found if r['document_name'] in only_documents]
+        return found
+
+
+def matched_c(profiles):
+    """Match Doc.docx where 'C' has a better match from Cipla than from Zydus."""
+    said = '{"count": 1, "comments": [{"comment_text": "offered", "author": "Glatt"}]}'
+    store = PreferenceStore({'C': [hist_hit(0.95, 'theirs', 'Cipla.docx', comments=said),
+                                   hist_hit(0.8, 'ours', 'Zydus.docx', comments=said)]})
+    services = make_services(vectorstore=store, profiles=profiles)
+    previous = jobs.set_services(services)
+    try:
+        with jobs.app.replace_connector(InMemoryConnector()):
+            job_id = jobs.match_document.defer(document_id=7)
+            run_match_worker()
+    finally:
+        jobs.set_services(previous)
+    return services.store.get_result(job_id)
+
+
+def test_the_match_job_looks_at_the_same_customer_first():
+    profiles = InMemoryDocumentProfileStore()
+    profiles.save('Doc.docx', 'Zydus')
+    profiles.save('Zydus.docx', 'zydus')
+    profiles.save('Cipla.docx', 'Cipla')
+    result = matched_c(profiles)
+
+    assert result['historical'][0]['match_source'] == 'Zydus.docx'
+    assert result['historical'][0]['match_customer'] == 'Zydus'
+    assert result['preference']['customer'] == 'Zydus'
+    assert result['preference']['customer_documents'] == 1
+
+
+def test_profiles_that_cannot_be_read_do_not_stop_a_match():
+    class Down(InMemoryDocumentProfileStore):
+        def all(self):
+            raise RuntimeError("jobs db is down")
+
+    result = matched_c(Down())
+    assert result['historical'][0]['match_source'] == 'Cipla.docx'
+    assert 'preference' not in result
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items())
              if n.startswith("test_") and callable(f)]

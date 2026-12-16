@@ -5,6 +5,7 @@ import { Button, Card, EmptyState, ErrorBanner, PageHeader, Skeleton } from '@/c
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { pluralize } from '@/lib/format'
 
+import { DocumentRow } from './DocumentRow'
 import styles from './DocumentsPage.module.css'
 import { MasterDatabaseCard } from './MasterDatabaseCard'
 import { useDocuments } from './useDocuments'
@@ -15,7 +16,9 @@ export function DocumentsPage() {
   const [search, setSearch] = useState('')
 
   const needle = search.trim().toLowerCase()
-  const visible = (documents.data ?? []).filter((doc) => doc.name.toLowerCase().includes(needle))
+  const visible = (documents.data ?? []).filter((doc) =>
+    `${doc.name}\n${doc.customer ?? ''}`.toLowerCase().includes(needle),
+  )
   const totalRequirements = (documents.data ?? []).reduce(
     (sum, doc) => sum + doc.requirement_count,
     0,
@@ -51,10 +54,10 @@ export function DocumentsPage() {
         <Card>
           <div className={styles.toolbar}>
             <label className={styles.search}>
-              <span className="visually-hidden">Search documents by name</span>
+              <span className="visually-hidden">Search documents by name or customer</span>
               <input
                 type="search"
-                placeholder="Search by name"
+                placeholder="Search by name or customer"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
@@ -73,21 +76,19 @@ export function DocumentsPage() {
                 <thead>
                   <tr>
                     <th scope="col">Document</th>
+                    <th scope="col">Customer</th>
+                    <th scope="col">Machine type</th>
                     <th scope="col" className={styles.number}>
                       Requirements
+                    </th>
+                    <th scope="col">
+                      <span className="visually-hidden">Details</span>
                     </th>
                   </tr>
                 </thead>
                 <tbody>
                   {visible.map((doc) => (
-                    <tr key={doc.id}>
-                      <td>
-                        <Link to={`/documents/${doc.id}`}>{doc.name}</Link>
-                      </td>
-                      <td className={styles.number}>
-                        {doc.requirement_count.toLocaleString('en-US')}
-                      </td>
-                    </tr>
+                    <DocumentRow key={doc.id} document={doc} />
                   ))}
                 </tbody>
               </table>

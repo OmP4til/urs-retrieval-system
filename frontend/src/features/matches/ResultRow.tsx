@@ -101,6 +101,12 @@ export const ResultRow = memo(function ResultRow({
                 {source.text(row)}
               </span>
             ) : null}
+            {row.match_customer ? (
+              <span className={cx(styles.customer, row.same_customer && styles.sameCustomer)}>
+                {row.same_customer ? 'Same customer: ' : 'From '}
+                {row.match_customer}
+              </span>
+            ) : null}
             {/* Above the match it judges, in the same cell, so the two are never apart. */}
             {spec.judge ? (
               <span className={styles.judge}>

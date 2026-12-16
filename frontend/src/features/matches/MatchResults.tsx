@@ -14,6 +14,7 @@ import { filterRows, indexRows, type IndexedRow } from './filterRows'
 import { LearningNote } from './LearningNote'
 import { LiveBadge } from './LiveBadge'
 import styles from './MatchResults.module.css'
+import { PreferenceNote } from './PreferenceNote'
 import { ResultFinder } from './ResultFinder'
 import { ResultTable } from './ResultTable'
 import { TABLE_ORDER, TABLES, type TableId } from './tableSpecs'
@@ -114,6 +115,7 @@ export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
         }}
       />
 
+      {result.preference ? <PreferenceNote preference={result.preference} /> : null}
       {result.learning ? <LearningNote learning={result.learning} /> : null}
 
       <div className={styles.collab}>

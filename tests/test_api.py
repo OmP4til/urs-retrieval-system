@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fastapi.testclient import TestClient
 from procrastinate.testing import InMemoryConnector
 
+import config
 from api.main import create_app
 from test_ingest import make_docx
 from test_jobs import FakeRepository, make_services, run_match_worker, run_worker
@@ -65,7 +66,75 @@ def test_list_documents():
     with client_for() as (client, _):
         docs = client.get("/api/documents").json()
     assert {d['id'] for d in docs} == {7, 9}
-    assert {'id', 'name', 'requirement_count'} == set(docs[0])
+    assert {'id', 'name', 'requirement_count', 'customer', 'machine_types'} == set(docs[0])
+    assert docs[0]['customer'] is None and docs[0]['machine_types'] == []
+
+
+# --------------------------------------------------------------------------- #
+# Customer and machine type
+# --------------------------------------------------------------------------- #
+@contextmanager
+def machine_types(*values):
+    """config.MACHINE_TYPES for the length of a test."""
+    before = list(config.MACHINE_TYPES)
+    config.MACHINE_TYPES[:] = values
+    try:
+        yield
+    finally:
+        config.MACHINE_TYPES[:] = before
+
+
+def upload(client, **data):
+    return client.post("/api/documents", data=data,
+                       files={'file': ('New.docx', docx_bytes(), 'application/octet-stream')})
+
+
+def test_upload_files_the_customer_and_machine_types_before_the_job_runs():
+    with machine_types('Coater', 'Granulator'), client_for() as (client, services):
+        response = upload(client, customer='  Zydus ', machine_types=['granulator', 'Coater'])
+        assert response.status_code == 202
+        options = client.get("/api/profile-options").json()
+
+    assert services.profiles.all()['New.docx'] == {
+        'customer': 'Zydus', 'machine_types': ['Coater', 'Granulator']}
+    assert options == {'customers': ['Zydus'], 'machine_types': ['Coater', 'Granulator']}
+
+
+def test_a_customer_typed_differently_joins_the_one_on_file():
+    services = make_services()
+    services.profiles.save('Old.docx', 'Zydus Lifesciences')
+    with client_for(services) as (client, _):
+        upload(client, customer='zydus  lifesciences')
+        options = client.get("/api/profile-options").json()
+    assert options['customers'] == ['Zydus Lifesciences']
+
+
+def test_an_unknown_machine_type_is_refused_and_nothing_is_kept():
+    with machine_types('Coater'), client_for() as (client, services):
+        response = upload(client, customer='Zydus', machine_types=['Spaceship'])
+    assert response.status_code == 422 and 'Spaceship' in response.json()['detail']
+    assert services.profiles.all() == {}
+
+
+def test_reading_comments_only_files_nothing():
+    with client_for() as (client, services):
+        assert upload(client, mode='comments', customer='Zydus').status_code == 202
+    assert services.profiles.all() == {}
+
+
+def test_a_stored_document_can_be_given_its_customer_later():
+    with machine_types('Coater'), client_for() as (client, services):
+        saved = client.put("/api/documents/7/profile",
+                           json={'customer': 'IGL', 'machine_types': ['coater']})
+        assert saved.json() == {'customer': 'IGL', 'machine_types': ['Coater']}
+        docs = {d['id']: d for d in client.get("/api/documents").json()}
+        # No machine types sent means none; an empty customer keeps the one on file.
+        again = client.put("/api/documents/7/profile", json={'customer': ''}).json()
+        assert client.put("/api/documents/999/profile", json={}).status_code == 404
+
+    assert docs[7]['customer'] == 'IGL' and docs[7]['machine_types'] == ['Coater']
+    assert docs[9]['customer'] is None
+    assert again == {'customer': 'IGL', 'machine_types': []}
 
 
 def test_document_requirements_with_comments_parsed():

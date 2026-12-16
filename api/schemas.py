@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from utils.document_profiles import MAX_CUSTOMER_CHARS
 from utils.responses import MAX_AUTHOR_CHARS, MAX_TEXT_CHARS
 
 
@@ -17,6 +18,24 @@ class Document(BaseModel):
     id: int
     name: str
     requirement_count: int
+    customer: Optional[str] = None
+    machine_types: List[str] = Field(default_factory=list)
+
+
+class ProfileOptions(BaseModel):
+    """What the customer and machine type fields offer."""
+    customers: List[str]
+    machine_types: List[str]
+
+
+class ProfileBody(BaseModel):
+    customer: Optional[str] = Field(default=None, max_length=MAX_CUSTOMER_CHARS)
+    machine_types: List[str] = Field(default_factory=list, max_length=50)
+
+
+class DocumentProfile(BaseModel):
+    customer: Optional[str] = None
+    machine_types: List[str]
 
 
 class Comment(BaseModel):

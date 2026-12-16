@@ -128,6 +128,13 @@ export const TABLES: Record<TableId, TableSpec> = {
         wide: true,
         text: (r) => r.comments,
       },
+      // For the download; on screen it is a tag beside the source.
+      {
+        id: 'customer',
+        header: 'Matched Customer',
+        kind: 'text',
+        text: (r) => r.match_customer ?? '',
+      },
       similarity,
       {
         id: 'response',

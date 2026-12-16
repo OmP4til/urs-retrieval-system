@@ -340,23 +340,40 @@ class PostgresVectorStoreGemini:
         return conn, cur
 
     def _nearest(self, cur, vector_literal: str, top_k: int, threshold: float,
-                 exclude_document: Optional[str]) -> List[Dict[str, Any]]:
+                 exclude_document: Optional[str],
+                 only_documents: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         """The ``top_k`` stored requirements nearest to one vector, best first, above ``threshold``."""
-        where_clause = ""
-        params = [vector_literal]
+        conditions, filters = [], []
         if exclude_document:
-            where_clause = "WHERE document_name IS DISTINCT FROM %s"
-            params.append(exclude_document)
-        params.extend([vector_literal, min(top_k * 10, 200)])
+            conditions.append("document_name IS DISTINCT FROM %s")
+            filters.append(exclude_document)
+        if only_documents is not None:
+            conditions.append("document_name = ANY(%s)")
+            filters.append(list(only_documents))
+        where_clause = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+        limit = min(top_k * 10, 200)
 
         # <=> is cosine distance (0 = identical, 2 = opposite).
-        cur.execute(f"""
-            SELECT {self._SEARCH_COLUMNS}, embedding <=> %s::vector AS distance
-            FROM requirements
-            {where_clause}
-            ORDER BY embedding <=> %s::vector
-            LIMIT %s
-        """, tuple(params))
+        if only_documents is None:
+            cur.execute(f"""
+                SELECT {self._SEARCH_COLUMNS}, embedding <=> %s::vector AS distance
+                FROM requirements
+                {where_clause}
+                ORDER BY embedding <=> %s::vector
+                LIMIT %s
+            """, tuple([vector_literal, *filters, vector_literal, limit]))
+        else:
+            # A few documents out of many: compare with every one of their rows. The index
+            # would hand back its nearest rows from the whole library and could leave none.
+            cur.execute(f"""
+                WITH chosen AS MATERIALIZED (
+                    SELECT {self._SEARCH_COLUMNS}, embedding FROM requirements {where_clause}
+                )
+                SELECT {self._SEARCH_COLUMNS}, embedding <=> %s::vector AS distance
+                FROM chosen
+                ORDER BY distance
+                LIMIT %s
+            """, tuple([*filters, vector_literal, limit]))
 
         formatted = []
         for row in cur.fetchall():
@@ -407,19 +424,20 @@ class PostgresVectorStoreGemini:
             return []
 
     def search_by_vectors(self, vectors, top_k: int = 5, threshold: float = 0.4,
-                          exclude_document: Optional[str] = None) -> List[List[Dict[str, Any]]]:
+                          exclude_document: Optional[str] = None,
+                          only_documents: Optional[List[str]] = None) -> List[List[Dict[str, Any]]]:
         """
         The nearest stored requirements for each of many vectors, over one connection.
 
         ``vectors`` are embeddings made the way stored ones are (see ``add_requirements``).
         Returns one result list per vector, in order, shaped like ``search_similar_requirements``.
         Nothing is embedded here, so this costs a few milliseconds a vector however large the
-        store is.
+        store is. ``only_documents`` limits the search to those documents.
         """
         conn, cur = self._open_search_cursor()
         try:
             return [self._nearest(cur, vector if isinstance(vector, str) else self._vector_literal(vector),
-                                  top_k, threshold, exclude_document)
+                                  top_k, threshold, exclude_document, only_documents)
                     for vector in vectors]
         finally:
             cur.close()

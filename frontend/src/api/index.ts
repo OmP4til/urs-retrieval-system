@@ -1,5 +1,6 @@
 export { ApiError } from './client'
 export * from './documents'
+export * from './profiles'
 export * from './jobs'
 export * from './types'
 export { queryKeys } from './queryKeys'

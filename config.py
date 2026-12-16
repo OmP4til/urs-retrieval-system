@@ -135,6 +135,18 @@ FEEDBACK_MAX_RISE = float(os.getenv("FEEDBACK_MAX_RISE", "0.25"))
 # Set to 0 to keep the threshold fixed and learn only from the individual verdicts.
 FEEDBACK_LEARN_THRESHOLD = os.getenv("FEEDBACK_LEARN_THRESHOLD", "1") not in ("0", "false", "False", "")
 
+# --------------------------------------------------------------------------- #
+# Customer and machine type (utils/document_profiles.py)
+# --------------------------------------------------------------------------- #
+# The machine types offered on the upload screen, in the order shown. Edit this list to change
+# them; while it is empty the screen says so and does not ask for one.
+MACHINE_TYPES: list = [
+]
+# A match from the same customer's earlier documents is used ahead of a better scoring one from
+# anyone else once it reaches this score (a "Likely match" on screen) and carries a comment, and
+# likewise for documents about the same kind of machine. Below it, the best score wins.
+CUSTOMER_MATCH_THRESHOLD = float(os.getenv("CUSTOMER_MATCH_THRESHOLD", "0.70"))
+
 # Embedding cache entries held in memory (~4 KB each).
 EMBEDDING_CACHE_SIZE = int(os.getenv("EMBEDDING_CACHE_SIZE", "20000"))
 

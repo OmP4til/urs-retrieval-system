@@ -426,6 +426,111 @@ def test_a_master_database_without_the_vector_parameter_still_works_without_vect
 
 
 # --------------------------------------------------------------------------- #
+# The same customer first
+# --------------------------------------------------------------------------- #
+class PreferenceStore(FakeStore):
+    """Also honours ``only_documents``, over everything it holds."""
+
+    def search_similar_requirements(self, query, top_k, threshold, exclude_document,
+                                    only_documents=None):
+        found = super().search_similar_requirements(query, top_k, threshold, exclude_document)
+        if only_documents is not None:
+            found = [r for r in found if r['document_name'] in only_documents]
+        return found
+
+
+def said(text):
+    """Comment data as the store keeps it."""
+    return json.dumps({'count': 1, 'comments': [{'comment_text': text, 'author': 'Glatt'}]})
+
+
+def zydus(machine_documents=()):
+    return {'customer': 'Zydus', 'machine_types': ['Coater'],
+            'customer_documents': ['Zydus.docx'], 'machine_documents': list(machine_documents),
+            'customers_by_document': {'Zydus.docx': 'Zydus', 'Cipla.docx': 'Cipla'}}
+
+
+def both(mine, theirs, comments=said('offered to them')):
+    return PreferenceStore({'A': [
+        hist_hit(theirs, 'their wording', 'Cipla.docx', comments=said('offered to Cipla')),
+        hist_hit(mine, 'our wording', 'Zydus.docx', comments=comments)]})
+
+
+def preferred(store, master=None, preference=None, **kw):
+    return run(reqs('A'), master, store, preference=preference or zydus(),
+               preferred_threshold=0.70, **kw)
+
+
+def test_the_same_customers_good_match_beats_a_better_one_from_another():
+    report = preferred(both(0.75, 0.95))
+    row = report.rows[0]
+    assert row.match_source == 'Zydus.docx' and row.comments == '[Glatt] offered to them'
+    assert row.same_customer and row.match_customer == 'Zydus'
+    assert report.preference['from_customer'] == 1
+
+
+def test_a_weak_match_from_the_same_customer_does_not_beat_a_better_one():
+    row = preferred(both(0.65, 0.95)).rows[0]
+    assert row.match_source == 'Cipla.docx' and row.match_customer == 'Cipla'
+    assert not row.same_customer
+
+
+def test_the_same_customer_comes_first_even_with_nothing_said_about_it():
+    row = preferred(both(0.75, 0.95, comments=None)).rows[0]
+    assert row.match_source == 'Zydus.docx' and row.comments == 'No comments'
+
+
+def test_with_nothing_said_about_it_the_master_database_still_answers():
+    report = preferred(both(0.75, 0.95, comments=None), FakeMaster({'A': master_hit()}))
+    assert report.deviation and not report.historical
+
+
+def test_of_two_from_the_same_customer_the_commented_one_is_shown():
+    store = PreferenceStore({'A': [
+        hist_hit(0.9, 'silent', 'Zydus.docx'),
+        hist_hit(0.75, 'answered', 'Zydus.docx', comments=said('offered'))]})
+    assert preferred(store).rows[0].matched_requirement == 'answered'
+
+
+def test_what_the_customer_was_told_comes_before_the_master_database():
+    master = FakeMaster({'A': master_hit()})
+    report = preferred(both(0.75, 0.95), master)
+    assert not report.deviation and report.historical[0].match_source == 'Zydus.docx'
+    assert master.calls == []
+
+
+def test_the_master_database_still_comes_before_other_customers():
+    report = preferred(both(0.65, 0.95), FakeMaster({'A': master_hit()}))
+    assert report.deviation and not report.historical
+
+
+def test_the_same_kind_of_machine_comes_next():
+    store = PreferenceStore({'A': [
+        hist_hit(0.95, 'x', 'Cipla.docx', comments=said('c')),
+        hist_hit(0.75, 'y', 'Coater.docx', comments=said('d'))]})
+    row = preferred(store, preference=zydus(machine_documents=['Coater.docx'])).rows[0]
+    assert row.match_source == 'Coater.docx' and row.same_machine and not row.same_customer
+
+
+def test_a_failing_preference_search_leaves_the_ordinary_match():
+    class Broken(PreferenceStore):
+        def search_similar_requirements(self, *args, only_documents=None, **kw):
+            if only_documents is not None:
+                raise RuntimeError("nope")
+            return super().search_similar_requirements(*args, **kw)
+
+    store = Broken(both(0.75, 0.95).answers)
+    row = preferred(store).rows[0]
+    assert row.match_source == 'Cipla.docx' and row.error is None
+
+
+def test_without_a_profile_the_report_is_as_it_was():
+    report = run(reqs('A'), None, both(0.75, 0.95))
+    assert report.rows[0].match_source == 'Cipla.docx'
+    assert 'preference' not in report.to_dict()
+
+
+# --------------------------------------------------------------------------- #
 # Runner
 # --------------------------------------------------------------------------- #
 if __name__ == "__main__":

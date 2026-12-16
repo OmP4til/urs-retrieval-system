@@ -153,6 +153,20 @@
   font-size: var(--text-sm);
 }
 
+.customer {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--grey-3);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+}
+
+.sameCustomer {
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green-text);
+  font-weight: 700;
+}
+
 /* The two buttons sit at the end of the line that names the match. */
 .judge {
   margin-left: auto;

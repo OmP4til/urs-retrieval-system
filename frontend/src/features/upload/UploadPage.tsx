@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { ApiError, type UploadAccepted } from '@/api'
 import { ButtonLink, Card, Notice, PageHeader } from '@/components/ui'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
+import { useProfileOptions } from '@/hooks/useProfileOptions'
 
 import { FilePreview } from './FilePreview'
 import { MatchingExplainer } from './MatchingExplainer'
@@ -22,6 +23,7 @@ export function UploadPage() {
   const navigate = useNavigate()
   const upload = useUploadDocument()
   const { source, choose } = usePreviewSource()
+  const options = useProfileOptions()
 
   function handleSubmit(submission: UploadSubmission) {
     upload.mutate(submission, {
@@ -69,6 +71,7 @@ export function UploadPage() {
             isSubmitting={upload.isPending}
             serverError={serverError}
             onFileChange={choose}
+            options={options.data}
           />
         </Card>
 

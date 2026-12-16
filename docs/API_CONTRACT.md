@@ -29,15 +29,20 @@ Run it with `python run_api.py` and `python run_worker.py match` /
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/api/documents` | Upload a file (multipart: `file`, `mode`, `force`). Returns `202 {document_id, job_id, existing}`; see *Uploading* below. *built* |
-| `GET` | `/api/documents` | List stored documents with requirement counts. *built* |
+| `POST` | `/api/documents` | Upload a file (multipart: `file`, `mode`, `force`, `customer`, `machine_types`). Returns `202 {document_id, job_id, existing}`; see *Uploading* below. *built* |
+| `GET` | `/api/documents` | List stored documents with requirement counts, `customer` and `machine_types`. *built* |
+| `GET` | `/api/profile-options` | `{customers, machine_types}`: names already on file, and the list in `config.MACHINE_TYPES`. *built* |
+| `PUT` | `/api/documents/{id}/profile` | `{customer, machine_types}` for a stored document. An empty customer keeps the one on file; the machine types are replaced. `422` for a type not on the list. *built* |
 | `GET` | `/api/documents/{id}/requirements` | Requirements with their parsed comments. Query: `only_commented`, `limit` (1-1000, default 100), `offset`. 404 for an unknown document. *built* |
 | `POST` | `/api/documents/{id}/match` | Queue a match of an already-stored document. Returns `202 {job_id}`. *built* |
 | `DELETE` | `/api/documents/{id}` | Remove one document. Left out of v1 (no login, so no admin to restrict it to). *new* |
 
 ### Uploading
 
-`POST /api/documents` takes a multipart form: `file`, `mode` and `force`.
+`POST /api/documents` takes a multipart form: `file`, `mode` and `force`, and optionally `customer` and `machine_types`
+(repeated). Those two are kept for `match` and `store`, and decide whose earlier documents are
+looked at first: a good match (`CUSTOMER_MATCH_THRESHOLD`, 0.70) from the same customer is used
+ahead of better scores elsewhere, and ahead of the master database too if it has a comment.
 
 | `mode` | What the job does |
 |---|---|
@@ -180,6 +185,8 @@ as the Streamlit app, including after a worker crash and recovery.
 | `accepted` | bool | Whether it cleared the threshold. A `historical` row with `accepted: false` sits in `no_match` |
 | `matched_requirement` | string | The candidate's text |
 | `match_source` | string | `"Master DB (DEV-12)"`, or the source document's name |
+| `match_customer` | string \| null | Whose document a historical match came from, when known |
+| `same_customer`, `same_machine` | bool | It is this document's customer, or shares a machine type |
 | `comments` | string | The master response, or the matched row's comments |
 | `similarity` | number 0-1 | Calibrated score |
 | `match_type` | string | `exact`, `semantic`, ... |
