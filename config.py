@@ -147,6 +147,13 @@ MACHINE_TYPES: list = [
 # likewise for documents about the same kind of machine. Below it, the best score wins.
 CUSTOMER_MATCH_THRESHOLD = float(os.getenv("CUSTOMER_MATCH_THRESHOLD", "0.70"))
 
+# Claude (optional, utils/claude_client.py). Off unless switched on: whatever is sent to it
+# leaves this computer. The key is read by the SDK from ANTHROPIC_API_KEY.
+CLAUDE_ENABLED = os.getenv("URS_CLAUDE_ENABLED", "false").strip().lower() in ("1", "true", "yes")
+CLAUDE_MODEL = os.getenv("URS_CLAUDE_MODEL", "claude-sonnet-5-5")
+CLAUDE_EFFORT = os.getenv("URS_CLAUDE_EFFORT", "medium")       # low | medium | high
+CLAUDE_MONTHLY_BUDGET_USD = float(os.getenv("URS_CLAUDE_MONTHLY_BUDGET_USD", "50"))
+
 # Embedding cache entries held in memory (~4 KB each).
 EMBEDDING_CACHE_SIZE = int(os.getenv("EMBEDDING_CACHE_SIZE", "20000"))
 

@@ -85,6 +85,11 @@ separate processes. They share code through `utils/` and nothing else.
   two). The shared one is loaded once, even when threads ask at the same moment, and
   its `encode` is locked because the fast tokenizers fail if two threads use them at
   once. `tests/test_embedding_model.py` fails if anything else builds a model.
+- **Claude is optional and has one door.** Call it only through `utils.claude_client.ClaudeClient`,
+  never the SDK directly: it is off unless `URS_CLAUDE_ENABLED=true`, records every request's cost in
+  `claude_usage` (jobs database, rows only ever added) and stops at `URS_CLAUDE_MONTHLY_BUDGET_USD`.
+  What it sends leaves this computer, so send only what the task needs. A match must still work
+  when Claude is off, over budget or unreachable. `tests/test_claude_client.py` pins the rules.
 - **Run the app with `run_app.py`.** It starts the API and the workers, restarts any that
   die, and starts the OCR worker only while a PDF is queued (`utils/supervisor.py`; the
   rules are tested in `tests/test_supervisor.py`). Its children are put in a Windows job

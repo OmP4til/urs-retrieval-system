@@ -18,6 +18,10 @@ lxml>=6.0.0              # DOCX comment anchors (OOXML)
 pdfplumber>=0.11.7       # PDF text layer (utils/extractors.py)
 PyMuPDF>=1.26.5          # PDF page rendering for OCR (imported as fitz)
 
+# --- Claude (optional) ------------------------------------------------------
+# Used only when CLAUDE_ENABLED=true (utils/claude_client.py).
+anthropic>=2.21.0
+
 # --- Embeddings and matching ------------------------------------------------
 sentence-transformers>=5.1.1   # intfloat/e5-large-v2
 scikit-learn>=1.7.2            # cosine similarity in the semantic matcher
