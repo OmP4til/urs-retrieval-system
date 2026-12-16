@@ -163,6 +163,9 @@ EMBEDDING_CACHE_SIZE = int(os.getenv("EMBEDDING_CACHE_SIZE", "20000"))
 # --------------------------------------------------------------------------- #
 API_HOST = os.getenv("API_HOST", "127.0.0.1")
 API_PORT = int(os.getenv("API_PORT", "8000"))
+# Extra names people use to open the app, comma separated (e.g. urs.example.local). localhost,
+# this computer's name and plain IP addresses always work; see api/security.py.
+ALLOWED_HOSTS = tuple(os.getenv("URS_ALLOWED_HOSTS", "").split(","))
 
 # --------------------------------------------------------------------------- #
 # Uploads accepted by the API. Files wait here until a worker has processed

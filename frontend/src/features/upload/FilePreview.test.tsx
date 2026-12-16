@@ -41,7 +41,10 @@ describe('FilePreview', () => {
     expect(docx.renderAsync).toHaveBeenCalledTimes(1)
     expect(docx.renderAsync.mock.calls[0]?.[0]).toBe(chosen)
     // Pictures inside the file stay as data: addresses, which the page's security rules allow.
-    expect(docx.renderAsync.mock.calls[0]?.[3]).toMatchObject({ useBase64URL: true })
+    expect(docx.renderAsync.mock.calls[0]?.[3]).toMatchObject({
+      useBase64URL: true,
+      renderAltChunks: false,
+    })
   })
 
   it('says so, and still lets the upload go ahead, when a Word file cannot be drawn', async () => {

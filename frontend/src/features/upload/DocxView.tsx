@@ -29,6 +29,9 @@ export function DocxView({ file }: { file: File }) {
           // Pictures inside the file become data: addresses, which the page's security rules allow.
           useBase64URL: true,
           ignoreLastRenderedPageBreak: true,
+          // A Word file can carry a whole web page inside it, which the library would draw in a
+          // frame. The file came from somebody else, so that part is left out.
+          renderAltChunks: false,
         })
         if (cancelled) return
         lockDownLinks(element)

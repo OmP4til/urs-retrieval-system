@@ -11,6 +11,7 @@ real procrastinate worker against the in-memory queue.
 import asyncio
 import json
 import os
+import socket
 import sys
 import tempfile
 from contextlib import contextmanager
@@ -23,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fastapi.testclient import TestClient
 from procrastinate.testing import InMemoryConnector
+from starlette.websockets import WebSocketDisconnect
 
 import config
 from api.main import create_app
@@ -30,6 +32,8 @@ from test_ingest import make_docx
 from test_jobs import FakeRepository, make_services, run_match_worker, run_worker
 from utils import jobs
 from utils.job_store import InMemoryJobStore
+
+config.ALLOWED_HOSTS = ("testserver",)          # the name the test client sends
 
 
 @contextmanager
@@ -636,6 +640,28 @@ def test_a_page_on_another_site_cannot_watch_a_document_live():
         with client.websocket_connect("/api/documents/7/live",
                                       headers={'Origin': 'http://testserver'}):
             pass                                     # the app's own page connects as before
+
+
+def test_a_name_somebody_else_could_point_here_is_refused():
+    """DNS rebinding: a stranger's domain resolving to this computer must not be able to read."""
+    with client_for() as (client, _):
+        forged = {'Host': 'evil.example:8000', 'Origin': 'http://evil.example:8000'}
+        reading = client.get("/api/documents", headers=forged)
+        queuing = client.post("/api/documents/7/match", headers=forged)
+        try:
+            with client.websocket_connect("/api/documents/7/live", headers=forged) as socket:
+                socket.receive_json()
+            watched = True
+        except WebSocketDisconnect:
+            watched = False
+    assert reading.status_code == 400 and queuing.status_code == 400 and not watched
+
+
+def test_this_computers_own_names_and_addresses_are_answered():
+    with client_for() as (client, _):
+        for host in ('localhost:8000', '127.0.0.1:8000', '[::1]:8000', '192.168.1.20',
+                     f'{socket.gethostname()}:8000'):
+            assert client.get("/api/health", headers={'Host': host}).status_code == 200, host
 
 
 def test_every_answer_carries_the_safety_headers():

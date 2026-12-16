@@ -103,7 +103,8 @@ def create_app(services: Optional[jobs.Services] = None,
     application.state.services = services
     application.state.hub = hub
     application.state.queue = queue
-    application.add_middleware(SecurityMiddleware)
+    from config import ALLOWED_HOSTS
+    application.add_middleware(SecurityMiddleware, allowed_hosts=ALLOWED_HOSTS)
     application.include_router(router)       # before the catch-all, so /api wins
     if serve_frontend:
         from config import FRONTEND_DIST

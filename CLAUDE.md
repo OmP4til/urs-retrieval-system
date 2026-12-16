@@ -124,6 +124,8 @@ separate processes. They share code through `utils/` and nothing else.
 - **The API refuses other websites' requests.** `api/security.py` rejects an unsafe request or a
   WebSocket whose `Origin` is not its `Host`, and adds the security headers. Do not add CORS
   or loosen it to make a cross-origin tool work; run the tool through the API's own address.
+  It also refuses any `Host` other than localhost, the machine's name, an IP address or a name in
+  `URS_ALLOWED_HOSTS`, so another domain pointed at this computer cannot read anything.
   `tests/test_api.py` pins it.
 - **Start the API with `run_api.py`, never a bare `uvicorn`.** On Windows the
   default event loop cannot drive async psycopg, and a plain `uvicorn` hangs at
