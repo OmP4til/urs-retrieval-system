@@ -28,7 +28,8 @@ function describe(plan: WordExport): string {
  * supplier's answer column where the table has one, as comments on the requirement otherwise.
  */
 export function WordExportCard({ documentId }: { documentId: number }) {
-  const [open, setOpen] = useState(false)
+  // Open from the start: a closed line is easy to miss, and what it says is what to do next.
+  const [open, setOpen] = useState(true)
   const [style, setStyle] = useState<WordExportStyle>('auto')
   const name = useId()
   const plan = useWordExport(documentId, style, open)
@@ -48,7 +49,12 @@ export function WordExportCard({ documentId }: { documentId: number }) {
         ) : null}
 
         {plan.data && !plan.data.available ? (
-          <Notice tone="warning">{plan.data.message}</Notice>
+          <>
+            <Notice tone="warning">{plan.data.message}</Notice>
+            <div>
+              <ButtonAnchor href="/">Go to the upload page</ButtonAnchor>
+            </div>
+          </>
         ) : null}
 
         {plan.data?.available ? (

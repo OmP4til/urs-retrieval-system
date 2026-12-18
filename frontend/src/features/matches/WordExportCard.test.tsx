@@ -29,22 +29,23 @@ const PLAN: WordExport = {
 
 afterEach(() => api.getWordExport.mockReset())
 
-async function openCard() {
+function showCard() {
   const user = userEvent.setup()
   renderWithProviders(<WordExportCard documentId={7} />)
-  await user.click(screen.getByText(/Download the Word file with your responses/))
   return user
 }
 
 describe('WordExportCard', () => {
-  it('asks nothing of the server until it is opened', () => {
-    renderWithProviders(<WordExportCard documentId={7} />)
-    expect(api.getWordExport).not.toHaveBeenCalled()
+  it('is open from the start and checks at once, so the next step is never hidden', async () => {
+    api.getWordExport.mockResolvedValue(PLAN)
+    showCard()
+    expect(await screen.findByRole('link', { name: 'Download the Word file' })).toBeInTheDocument()
+    expect(api.getWordExport).toHaveBeenCalledWith(7, 'auto')
   })
 
   it('says where the responses will go, then links to the file', async () => {
     api.getWordExport.mockResolvedValue(PLAN)
-    await openCard()
+    showCard()
 
     expect(
       await screen.findByText(/3 responses into the “Vendor Remarks” column/),
@@ -58,7 +59,7 @@ describe('WordExportCard', () => {
 
   it('switches the link to comments only when asked', async () => {
     api.getWordExport.mockResolvedValue(PLAN)
-    const user = await openCard()
+    const user = showCard()
     await screen.findByRole('link', { name: 'Download the Word file' })
 
     await user.click(screen.getByLabelText(/Always as Word comments/))
@@ -79,7 +80,7 @@ describe('WordExportCard', () => {
       columns: [],
       unplaced: [{ requirement_id: 8, text: 'The panel shall be outside the room.', reason: 'x' }],
     })
-    await openCard()
+    showCard()
 
     expect(await screen.findByText('The panel shall be outside the room.')).toBeInTheDocument()
     expect(screen.getByText(/could not be found in the Word file/)).toBeInTheDocument()
@@ -92,15 +93,16 @@ describe('WordExportCard', () => {
       available: false,
       message: 'The original Word file was not kept. Upload it again.',
     })
-    await openCard()
+    showCard()
 
     expect(await screen.findByText(/was not kept/)).toBeInTheDocument()
-    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Go to the upload page' })).toHaveAttribute('href', '/')
+    expect(screen.queryByRole('link', { name: 'Download the Word file' })).not.toBeInTheDocument()
   })
 
   it('asks for responses first when there are none yet', async () => {
     api.getWordExport.mockResolvedValue({ ...PLAN, responses: 0, in_column: 0, as_comments: 0 })
-    await openCard()
+    showCard()
 
     expect(await screen.findByText(/No responses are saved yet/)).toBeInTheDocument()
     expect(screen.queryByRole('link')).not.toBeInTheDocument()

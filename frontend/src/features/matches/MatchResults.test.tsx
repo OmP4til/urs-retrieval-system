@@ -11,6 +11,7 @@ import { makeMatchResult, makeRow } from '@/test/fixtures'
 import { MatchResults } from './MatchResults'
 
 const api = vi.hoisted(() => ({
+  getWordExport: vi.fn(),
   listResponses: vi.fn(),
   saveResponse: vi.fn(),
   openLiveUpdates: vi.fn(),
@@ -22,6 +23,7 @@ const downloadCsv = vi.hoisted(() => vi.fn())
 
 vi.mock('@/api', async (importOriginal) => ({
   ...(await importOriginal<typeof Api>()),
+  getWordExport: api.getWordExport,
   listResponses: api.listResponses,
   saveResponse: api.saveResponse,
   openLiveUpdates: api.openLiveUpdates,
@@ -45,6 +47,16 @@ let live: LiveHandlers
 beforeEach(() => {
   window.localStorage.clear()
   downloadCsv.mockClear()
+  api.getWordExport.mockReset().mockResolvedValue({
+    available: false,
+    message: 'not kept',
+    responses: 0,
+    in_column: 0,
+    columns: [],
+    as_comments: 0,
+    already_there: 0,
+    unplaced: [],
+  })
   api.listResponses.mockReset().mockResolvedValue([])
   api.saveResponse.mockReset()
   api.listFeedback.mockReset().mockResolvedValue([])
