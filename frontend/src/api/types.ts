@@ -282,3 +282,25 @@ export type LiveEvent =
   { type: 'response_saved'; document_id: number; response: ReviewerResponse } | { type: 'resync' }
 
 export type LiveStatus = 'connecting' | 'live' | 'reconnecting'
+
+/** Where a response goes in the customer's Word file. */
+export type WordExportStyle = 'auto' | 'comments'
+
+/** A response that cannot be placed in the file, and the requirement it was written for. */
+export interface UnplacedResponse {
+  requirement_id: number
+  text: string
+  reason: string
+}
+
+/** What downloading the document with its responses written in would do. Mirrors `WordExport`. */
+export interface WordExport {
+  available: boolean
+  message: string | null
+  responses: number
+  in_column: number
+  columns: string[]
+  as_comments: number
+  already_there: number
+  unplaced: UnplacedResponse[]
+}

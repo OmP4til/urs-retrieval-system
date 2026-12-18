@@ -293,6 +293,23 @@ job then:
 
 A match result carries a `learning` object saying what the verdicts changed in that run.
 
+### The customer's Word file with the responses in it
+
+A stored `.docx` (or a `.doc`, as converted) is kept after it is read, so the responses reviewers
+saved can be written back into the customer's own file. A document read before this existed has no
+kept file and says so.
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/api/documents/{id}/word-export?style=auto\|comments` | What a download would do, without doing it: `{available, message, responses, in_column, columns, as_comments, already_there, unplaced: [{requirement_id, text, reason}]}`. `available` is false (with a `message`) when the original file was not kept. *built* |
+| `GET` | `/api/documents/{id}/word-export/file?style=auto\|comments` | The Word file, saved as `<name> - with responses.docx`. `409` when the original was not kept; `422` for an unknown style. *built* |
+
+`auto` writes a response into the supplier's answer column ("Vendor Remarks", "Supplier Response")
+of the table the requirement sits in, in the requirement's row, and adds a Word comment on the
+requirement's text where the table has no such column or the requirement is outside a table.
+`comments` always adds a comment. Responses that cannot be found in the file are listed in
+`unplaced` and left out. Nothing is written to the stored file: each download starts from the original.
+
 ### Master database statistics
 
 | Method | Path | Purpose |

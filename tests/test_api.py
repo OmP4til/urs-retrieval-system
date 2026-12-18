@@ -533,13 +533,84 @@ def test_upload_then_worker_then_match_end_to_end():
         result = client.get(f"/api/jobs/{upload['job_id']}/result").json()
         assert job['status'] == 'succeeded' and job['stage'] == 'storing'
         assert result['extracted'] >= 4 and result['document'] == {'id': 7, 'name': 'Doc.docx'}
-        assert stored_files(services) == []                       # cleaned up after success
+        kept = services.files.get('Doc.docx')                     # the Word file stays, for the download
+        assert kept and stored_files(services) == [Path(services.uploads_dir) / kept]
 
         run_match_worker()
         match = client.get(f"/api/jobs/{result['match_job_id']}/result").json()
 
     assert match['document'] == {'id': 7, 'name': 'Doc.docx'}
     assert match['counts']['total'] == 3                        # the match job reads the stored rows
+
+
+# --------------------------------------------------------------------------- #
+# The customer's Word file with the responses written into it
+# --------------------------------------------------------------------------- #
+PANEL = "The control panel shall be located outside the processing room."
+PAN = "Parts in contact with the product shall be made of SS 316L."
+
+
+def keep_a_word_file(services, with_response=True):
+    """Doc.docx as a kept Word file holding two requirements, one of them answered."""
+    from docx import Document
+    services.repository.ROWS = {'Doc.docx': [
+        {'id': 7, 'requirement': PAN, 'comments': None, 'category': 'x', 'priority': 'x',
+         'extraction_type': 'x'},
+        {'id': 8, 'requirement': PANEL, 'comments': None, 'category': 'x', 'priority': 'x',
+         'extraction_type': 'x'}]}
+    folder = Path(services.uploads_dir) / "kept"
+    folder.mkdir()
+    doc = Document()
+    doc.add_paragraph(PAN)
+    doc.add_paragraph(PANEL)
+    doc.save(folder / "source.docx")
+    services.files.save('Doc.docx', "kept/source.docx")
+    if with_response:
+        services.responses.save(7, 7, "Complied.", "Om", 0)
+
+
+def test_the_download_says_so_when_the_word_file_was_not_kept():
+    with client_for() as (client, _):
+        body = client.get("/api/documents/7/word-export").json()
+        file = client.get("/api/documents/7/word-export/file")
+    assert body['available'] is False and 'Upload it again' in body['message']
+    assert file.status_code == 409
+
+
+def test_the_download_reports_what_it_would_do_before_it_does_it():
+    with client_for() as (client, services):
+        keep_a_word_file(services)
+        services.responses.save(7, 8, "Panel is in the technical area.", "Om", 0)
+        services.repository.ROWS['Doc.docx'][1]['requirement'] = "A sentence that is nowhere in the file."
+        body = client.get("/api/documents/7/word-export").json()
+
+    assert body['available'] and body['responses'] == 2 and body['as_comments'] == 1
+    assert body['unplaced'] == [{'requirement_id': 8, 'reason': 'Not found in the Word file.',
+                                 'text': "A sentence that is nowhere in the file."}]
+
+
+def test_the_download_is_the_customers_file_with_the_response_in_it():
+    from docx import Document
+    import io
+    with client_for() as (client, services):
+        keep_a_word_file(services)
+        response = client.get("/api/documents/7/word-export/file")
+        refused = client.get("/api/documents/7/word-export/file?style=unknown")
+
+    assert response.status_code == 200 and refused.status_code == 422
+    assert response.headers['content-type'].startswith('application/vnd.openxmlformats')
+    assert 'Doc - with responses.docx' in response.headers['content-disposition']
+    assert response.headers['cache-control'] == 'no-store'
+    comments = [(c.author, c.text) for c in Document(io.BytesIO(response.content)).comments]
+    assert comments == [("Om", "Complied.")]
+
+
+def test_a_kept_file_that_has_gone_missing_is_not_a_server_error():
+    with client_for() as (client, services):
+        keep_a_word_file(services)
+        (Path(services.uploads_dir) / "kept" / "source.docx").unlink()
+        body = client.get("/api/documents/7/word-export").json()
+    assert body['available'] is False
 
 
 # --------------------------------------------------------------------------- #

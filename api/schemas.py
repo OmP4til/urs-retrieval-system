@@ -191,3 +191,21 @@ class MasterDatabaseStats(BaseModel):
     requirements_with_responses: int
     requirements_without_responses: int
     unique_deviation_ids: int
+
+class UnplacedResponse(BaseModel):
+    requirement_id: int
+    text: str
+    reason: str
+
+
+class WordExport(BaseModel):
+    """What downloading the Word file with the responses in it would do."""
+    available: bool
+    message: Optional[str] = None
+    responses: int = 0
+    in_column: int = 0
+    columns: List[str] = []
+    as_comments: int = 0
+    already_there: int = 0
+    unplaced: List[UnplacedResponse] = []
+

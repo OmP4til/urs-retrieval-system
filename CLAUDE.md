@@ -85,6 +85,12 @@ separate processes. They share code through `utils/` and nothing else.
   two). The shared one is loaded once, even when threads ask at the same moment, and
   its `encode` is locked because the fast tokenizers fail if two threads use them at
   once. `tests/test_embedding_model.py` fails if anything else builds a model.
+- **Responses go back into the customer's own Word file** (`utils/docx_responses.py`, python-docx and
+  lxml only, so the API may call it). The worker keeps the `.docx` it read (`document_files`, jobs
+  database) and each download starts from that original; nothing is ever written back to the stored
+  file. A response goes into the supplier's answer column when the table has one (a header that says who
+  answers, or a lone, still-empty "Remarks"), and becomes a Word comment otherwise. A requirement that
+  cannot be found in the file is reported, never guessed. `tests/test_docx_responses.py` pins the rules.
 - **Claude is optional and has one door.** Call it only through `utils.claude_client.ClaudeClient`,
   never the SDK directly: it is off unless `URS_CLAUDE_ENABLED=true`, records every request's cost in
   `claude_usage` (jobs database, rows only ever added) and stops at `URS_CLAUDE_MONTHLY_BUDGET_USD`.

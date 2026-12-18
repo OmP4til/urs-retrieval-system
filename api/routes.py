@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from typing import List, Optional
+from urllib.parse import quote
 
 from fastapi import (APIRouter, File, Form, HTTPException, Query, Request, Response,
                      UploadFile, WebSocket, WebSocketDisconnect)
@@ -11,7 +12,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from api import schemas
-from utils import jobs, uploads
+from utils import docx_responses, jobs, uploads
 from utils.comment_format import extract_clean_comments
 from utils.document_profiles import MAX_CUSTOMER_CHARS, clean_customer, customer_names
 from utils.ingest import MODE_MATCH, MODE_STORE, MODES
@@ -277,6 +278,74 @@ async def save_response(request: Request, document_id: int, requirement_id: int,
             'current': response,
         })
     return response
+
+
+# --------------------------------------------------------------------------- #
+# The customer's Word file, with the responses written into it
+# --------------------------------------------------------------------------- #
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+NOT_KEPT = ("The original Word file was not kept for this document. Upload it again, with "
+            "\"Force reprocess\" ticked, to enable this.")
+
+
+def _export_inputs(svc: jobs.Services, document: dict):
+    """The kept file's bytes, the document's requirements in order, and its saved responses."""
+    relative = svc.files.get(document['name'])
+    if not relative:
+        return None
+    try:
+        data = uploads.resolve_upload(relative, svc.uploads_dir).read_bytes()
+    except (ValueError, FileNotFoundError):
+        return None
+    requirements = [{'id': row['id'], 'text': row['requirement']}
+                    for row in svc.repository.get_requirements(document['name'])]
+    responses = {row['requirement_id']: {'text': row['text'], 'author': row['author']}
+                 for row in svc.responses.list_for_document(document['id']) if row['text'].strip()}
+    return data, requirements, responses
+
+
+@router.get("/documents/{document_id}/word-export", response_model=schemas.WordExport)
+async def word_export(request: Request, document_id: int,
+                      style: str = Query(docx_responses.STYLE_AUTO,
+                                         pattern=f"^({'|'.join(docx_responses.STYLES)})$")):
+    """What downloading the document with its responses written in would do, without doing it."""
+    svc = _services(request)
+    document = await _require_document(request, document_id)
+
+    def build() -> dict:
+        inputs = _export_inputs(svc, document)
+        if inputs is None:
+            return {'available': False, 'message': NOT_KEPT}
+        data, requirements, responses = inputs
+        summary = docx_responses.preview(data, requirements, responses, style)
+        texts = {r['id']: r['text'] for r in requirements}
+        summary['unplaced'] = [{**item, 'text': texts.get(item['requirement_id'], '')[:300]}
+                               for item in summary['unplaced']]
+        return {'available': True, **summary}
+
+    return await run_in_threadpool(build)
+
+
+@router.get("/documents/{document_id}/word-export/file")
+async def word_export_file(request: Request, document_id: int,
+                           style: str = Query(docx_responses.STYLE_AUTO,
+                                              pattern=f"^({'|'.join(docx_responses.STYLES)})$")):
+    """The customer's Word file with the reviewers' responses written into it."""
+    svc = _services(request)
+    document = await _require_document(request, document_id)
+    inputs = await run_in_threadpool(_export_inputs, svc, document)
+    if inputs is None:
+        raise HTTPException(status_code=409, detail=NOT_KEPT)
+    data, requirements, responses = inputs
+    content, _ = await run_in_threadpool(
+        docx_responses.export, data, requirements, responses, style)
+
+    stem = document['name'].rsplit('.', 1)[0]
+    name = f"{stem} - with responses.docx"
+    ascii_name = ''.join(ch if ' ' <= ch < '\x7f' and ch not in '"\\' else '_' for ch in name)
+    return Response(content=content, media_type=DOCX_TYPE, headers={
+        'Content-Disposition': f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}",
+        'Cache-Control': 'no-store'})
 
 
 def _as_feedback_verdict(row: dict) -> dict:

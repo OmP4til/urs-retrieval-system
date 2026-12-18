@@ -29,6 +29,7 @@ requirements already skips duplicates.
 
 import datetime
 import logging
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import procrastinate
@@ -89,8 +90,9 @@ class Services:
 
     def __init__(self, repository=None, store=None, master_db=None, vectorstore=None,
                  processor=None, uploads_dir=None, responses=None, master_statistics=None,
-                 feedback=None, abbreviations=None, profiles=None):
+                 feedback=None, abbreviations=None, profiles=None, files=None):
         self._repository = repository
+        self._files = files
         self._profiles = profiles
         self._abbreviations = abbreviations
         self._feedback = feedback
@@ -160,6 +162,14 @@ class Services:
         return self._profiles
 
     @property
+    def files(self):
+        """Where each document's original Word file is kept (see utils/document_files.py)."""
+        if self._files is None:
+            from utils.document_files import DocumentFileStore
+            self._files = DocumentFileStore()
+        return self._files
+
+    @property
     def uploads_dir(self):
         if self._uploads_dir is None:
             from config import UPLOADS_DIR
@@ -212,6 +222,30 @@ def set_services(new: Services) -> Services:
 # --------------------------------------------------------------------------- #
 # Tasks
 # --------------------------------------------------------------------------- #
+def _keep_original(svc, upload: str, path, document_name: str, docx_bytes: bytes) -> bool:
+    """
+    Keep the Word file, so reviewers' responses can be written back into it. False means it was
+    not kept (the caller then removes the upload); a failure here never fails the job.
+    """
+    from utils import uploads
+    try:
+        folder = Path(upload).parent
+        if path.suffix.lower() == '.docx':
+            kept = path
+        else:                                    # a legacy .doc: keep what it was converted to
+            kept = path.parent / 'kept.docx'
+            kept.write_bytes(docx_bytes)
+            path.unlink()
+        relative = (folder / kept.name).as_posix()
+        previous = svc.files.save(document_name, relative)
+        if previous and previous != relative:
+            uploads.delete_upload(previous, svc.uploads_dir)
+        return True
+    except Exception:  # noqa: BLE001 - the document is stored; only the download is lost
+        logger.warning("Could not keep the Word file of %s", document_name, exc_info=True)
+        return False
+
+
 @app.task(queue=QUEUE_EXTRACT, name="process_document", pass_context=True)
 def process_document(context, upload: str, document_name: str, mode: str = "match") -> None:
     """
@@ -243,6 +277,7 @@ def process_document(context, upload: str, document_name: str, mode: str = "matc
             path, document_name, mode, svc.processor,
             svc.vectorstore if needs_store else None, progress=on_progress)
 
+        docx_bytes = result.pop('docx_bytes', None)
         abbreviations = result.pop('abbreviations', None)
         if abbreviations:
             try:
@@ -259,7 +294,10 @@ def process_document(context, upload: str, document_name: str, mode: str = "matc
                 result['match_job_id'] = match_document.defer(document_id=document['id'])
 
         svc.store.save_result(job_id, result)
-        uploads.delete_upload(upload, svc.uploads_dir)
+        kept = needs_store and docx_bytes is not None and _keep_original(
+            svc, upload, path, document_name, docx_bytes)
+        if not kept:
+            uploads.delete_upload(upload, svc.uploads_dir)
     except Exception as exc:
         svc.store.report_error(job_id, f"{type(exc).__name__}: {exc}")
         raise

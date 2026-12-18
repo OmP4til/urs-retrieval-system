@@ -11,6 +11,7 @@ import styles from './ResultTable.module.css'
 import { VERDICT_AFTER, type Column, type TableSpec } from './tableSpecs'
 import { isJudgeable } from './useFeedback'
 import type { Responses } from './useResponses'
+import { UseCommentButton } from './UseCommentButton'
 import { VerdictButtons } from './VerdictButtons'
 
 interface ResultRowProps {
@@ -126,6 +127,15 @@ export const ResultRow = memo(function ResultRow({
             <div className={styles.comment}>
               <strong>Comment given then:</strong>
               <ClampedText text={comment} />
+              {response && row.requirement_id !== null ? (
+                <UseCommentButton
+                  comment={comment}
+                  requirementId={row.requirement_id}
+                  saved={saved}
+                  canSave={canSave}
+                  onSave={onSave}
+                />
+              ) : null}
             </div>
           ) : null}
           {row.feedback ? <p className={styles.learned}>{FEEDBACK_NOTE[row.feedback]}</p> : null}

@@ -186,6 +186,24 @@ describe('responses', () => {
     })
   })
 
+  it('lets a reviewer reuse an earlier comment as the response, without the other reviewer’s name', async () => {
+    const user = userEvent.setup()
+    api.saveResponse.mockImplementation(
+      ({ requirementId, text }: { requirementId: number; text: string }) =>
+        Promise.resolve(saved(requirementId, text)),
+    )
+    renderResults()
+    await loaded()
+
+    const table = tableFor('Historical Matches')
+    await user.click(within(table).getByRole('button', { name: 'Use as my response' }))
+
+    await waitFor(() => expect(api.saveResponse).toHaveBeenCalledTimes(1))
+    expect(api.saveResponse).toHaveBeenCalledWith(
+      expect.objectContaining({ requirementId: 103, text: 'We comply', basedOnVersion: 0 }),
+    )
+  })
+
   it('bases a save on the version already stored', async () => {
     const user = userEvent.setup()
     api.listResponses.mockResolvedValue([saved(105, 'Existing', 4)])

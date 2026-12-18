@@ -21,6 +21,7 @@ import { TABLE_ORDER, TABLES, type TableId } from './tableSpecs'
 import { useAuthorName } from './useAuthorName'
 import { useFeedback } from './useFeedback'
 import { useResponses } from './useResponses'
+import { WordExportCard } from './WordExportCard'
 
 interface MatchResultsProps {
   result: MatchResult
@@ -146,6 +147,7 @@ export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
             </div>
           </>
         )}
+        {documentId !== null ? <WordExportCard documentId={documentId} /> : null}
         {feedback.savedCount > 0 && documentId !== null ? (
           <Notice tone="success">
             {pluralize(feedback.savedCount, 'verdict')} saved. They apply the next time this

@@ -150,6 +150,8 @@ def ingest_document(path: Path, document_name: str, mode: str, processor, vector
     return {
         # The document's own list of short forms. The worker files it; it is not part of the result.
         'abbreviations': _abbreviations(docx_bytes, document_name),
+        # The Word file (a .doc as converted), for the worker to keep. Not part of the result either.
+        'docx_bytes': docx_bytes,
         'mode': mode,
         'document': {'id': None, 'name': document_name},    # the caller looks the id up
         'extracted': len(requirements),

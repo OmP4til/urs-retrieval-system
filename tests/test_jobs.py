@@ -28,6 +28,7 @@ from test_ingest import OTHERS, make_docx
 from test_matching_service import FakeMaster, FakeStore, hist_hit, master_hit
 from utils import jobs
 from utils.abbreviations import InMemoryAbbreviationStore
+from utils.document_files import InMemoryDocumentFileStore
 from utils.document_profiles import InMemoryDocumentProfileStore
 from utils.feedback import InMemoryFeedbackStore
 from utils.job_store import InMemoryJobStore
@@ -106,7 +107,7 @@ class IngestStore(FakeStore):
 
 
 def make_services(store=None, master=None, vectorstore=None, processor=None, feedback=None,
-                  abbreviations=None, profiles=None):
+                  abbreviations=None, profiles=None, files=None):
     services = jobs.Services(repository=FakeRepository(),
                              store=store or InMemoryJobStore(),
                              master_db=master or FakeMaster({'A': master_hit()}),
@@ -115,7 +116,8 @@ def make_services(store=None, master=None, vectorstore=None, processor=None, fee
                              responses=InMemoryResponseStore(),
                              feedback=feedback or InMemoryFeedbackStore(),
                              abbreviations=abbreviations or InMemoryAbbreviationStore(),
-                             profiles=profiles or InMemoryDocumentProfileStore())
+                             profiles=profiles or InMemoryDocumentProfileStore(),
+                             files=files or InMemoryDocumentFileStore())
     # A real temporary directory for uploads; it is removed when the services are dropped.
     services._tmp = tempfile.TemporaryDirectory()
     services._uploads_dir = Path(services._tmp.name)
@@ -401,10 +403,18 @@ def test_comments_mode_reads_comments_without_saving_or_matching():
     assert match_jobs(all_jobs) == []
 
 
-def test_the_upload_is_deleted_after_success():
+def test_a_word_file_is_kept_after_it_is_stored_so_responses_can_be_written_back():
     services = make_services()
     run_process(services, mode="store")
+    assert services.files.get("Doc.docx") == "abc123/source.docx"
+    assert (Path(services.uploads_dir) / "abc123" / "source.docx").exists()
+
+
+def test_the_upload_is_deleted_after_success_when_nothing_was_stored():
+    services = make_services()
+    run_process(services, mode="comments")
     assert not (Path(services.uploads_dir) / "abc123").exists()
+    assert services.files.get("Doc.docx") is None
 
 
 def test_the_upload_is_kept_when_the_job_fails_and_the_reason_is_recorded():
@@ -484,11 +494,39 @@ def pdf_services(load_error=None):
     base = make_services(processor=FakePdfProcessor(events, load_error))
     services = RecordingServices(repository=base._repository, store=base._store, master_db=base._master_db,
                                  vectorstore=base._vectorstore, processor=base._processor,
-                                 responses=base._responses, profiles=base._profiles)
+                                 responses=base._responses, profiles=base._profiles,
+                                 files=base._files)
     services._tmp = base._tmp
     services._uploads_dir = base._uploads_dir
     services.events = events
     return services, events
+
+
+def test_a_converted_doc_is_kept_as_a_docx_and_the_replaced_file_is_removed():
+    services = make_services()
+    first = Path(services.uploads_dir) / "one"
+    first.mkdir()
+    (first / "source.docx").write_bytes(b"old")
+    services.files.save("Spec.doc", "one/source.docx")
+    second = Path(services.uploads_dir) / "two"
+    second.mkdir()
+    (second / "source.doc").write_bytes(b"legacy")
+
+    kept = jobs._keep_original(services, "two/source.doc", second / "source.doc", "Spec.doc",
+                               b"converted")
+
+    assert kept and services.files.get("Spec.doc") == "two/kept.docx"
+    assert (second / "kept.docx").read_bytes() == b"converted" and not (second / "source.doc").exists()
+    assert not first.exists()                                # the earlier copy is not left behind
+
+
+def test_a_file_that_cannot_be_kept_is_removed_like_before_and_the_job_still_succeeds():
+    services = make_services()
+    services.files.save = lambda *args: (_ for _ in ()).throw(RuntimeError("database down"))
+    folder = Path(services.uploads_dir) / "abc"
+    folder.mkdir()
+    (folder / "source.docx").write_bytes(b"x")
+    assert jobs._keep_original(services, "abc/source.docx", folder / "source.docx", "A.docx", b"x") is False
 
 
 def test_a_pdf_loads_the_ocr_model_before_the_vector_store():
