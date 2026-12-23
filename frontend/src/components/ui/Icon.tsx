@@ -12,6 +12,7 @@ const PATHS = {
   pencil: 'M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Zm10-13 3 3',
   search: 'm21 21-4.3-4.3M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z',
   download: 'M12 4v12m0 0-4-4m4 4 4-4M4 20h16',
+  person: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM5 20a7 7 0 0 1 14 0',
   chevronLeft: 'm15 6-6 6 6 6',
   chevronRight: 'm9 6 6 6-6 6',
 } as const

@@ -21,6 +21,17 @@ export class ApiError extends Error {
 
 export const API_PREFIX = '/api'
 
+const refusedListeners = new Set<() => void>()
+
+/**
+ * Be told when the server refuses a request because nobody is signed in: the session ran out, or
+ * was ended somewhere else. Returns a function that stops it.
+ */
+export function onSignInNeeded(listener: () => void): () => void {
+  refusedListeners.add(listener)
+  return () => refusedListeners.delete(listener)
+}
+
 /** The server's `{detail}` is a string, or (for validation errors) a list of problems. */
 export function describeError(body: unknown, fallback: string): string {
   if (typeof body === 'object' && body !== null && 'detail' in body) {
@@ -58,6 +69,10 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   const body = await readBody(response)
   if (!response.ok) {
+    // Under /auth/ a 401 means a wrong password, which the form itself reports.
+    if (response.status === 401 && !path.startsWith('/auth/')) {
+      refusedListeners.forEach((listener) => listener())
+    }
     throw new ApiError(
       response.status,
       describeError(body, `Request failed (${response.status})`),

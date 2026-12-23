@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
 
 import { Icon } from '@/components/ui'
@@ -12,7 +13,8 @@ const LINKS = [
   { to: '/activity', label: 'Recent activity', icon: 'activity', end: false },
 ] as const
 
-export function Header() {
+/** `account` is who is signed in, handed in so the layout need not know about accounts. */
+export function Header({ account }: { account?: ReactNode }) {
   return (
     <header className={styles.header}>
       <div className={styles.inner}>
@@ -36,6 +38,7 @@ export function Header() {
         </nav>
 
         <HealthIndicator />
+        {account}
       </div>
     </header>
   )

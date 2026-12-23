@@ -27,6 +27,8 @@ src/
     jobs/           follow a job live (event stream), progress, upload summary, comments view
     matches/        the three result tables, editable responses, CSV export
     documents/      document list and the requirements/comments viewer
+    activity/       what has been uploaded and matched
+    auth/           sign-in, creating an account, changing a password
   components/
     ui/             Button, Card, ProgressBar, Metric, ...: no knowledge of app data
     layout/         app shell, header, health light
@@ -49,5 +51,6 @@ The rules (and which are enforced by ESLint) are listed under _The frontend_ in
   saved first, the cell shows both versions and the reviewer chooses.
   Every version is kept: the cell's History button lists them, and Restore brings an old
   one back as a new version.
-- The reviewer's display name: in this browser (`localStorage`). There is no login, so
-  it is only a label.
+- Who is signed in: on the server. The browser holds a cookie that scripts cannot read, so the
+  app asks `/api/auth/session` who it is talking to (`hooks/useSession.ts`). If a session ends
+  while a page is open, a sign-in box appears over the page and nothing typed is lost.

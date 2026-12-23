@@ -3,6 +3,7 @@
  * a typo here would silently split one cache entry into two.
  */
 export const queryKeys = {
+  session: ['session'] as const,
   health: ['health'] as const,
   documents: ['documents'] as const,
   profileOptions: ['profile-options'] as const,

@@ -23,34 +23,32 @@ const verdict = (id: number, matched: string, kind: 'correct' | 'incorrect'): Fe
 
 describe('applyVerdicts', () => {
   it('adds a verdict for each row', () => {
-    const result = applyVerdicts([], [row(1, 'a'), row(2, 'b')], 'incorrect', 'Ben')
-    expect(result.map((v) => [v.requirement_id, v.verdict, v.author])).toEqual([
-      [1, 'incorrect', 'Ben'],
-      [2, 'incorrect', 'Ben'],
+    const result = applyVerdicts([], [row(1, 'a'), row(2, 'b')], 'incorrect')
+    expect(result.map((v) => [v.requirement_id, v.verdict])).toEqual([
+      [1, 'incorrect'],
+      [2, 'incorrect'],
     ])
   })
 
   it('replaces the verdict already given on the same requirement and match', () => {
-    const result = applyVerdicts([verdict(1, 'a', 'correct')], [row(1, 'a')], 'incorrect', null)
+    const result = applyVerdicts([verdict(1, 'a', 'correct')], [row(1, 'a')], 'incorrect')
     expect(result).toHaveLength(1)
     expect(result[0]).toMatchObject({ requirement_id: 1, verdict: 'incorrect', author: null })
   })
 
   it('leaves verdicts on other requirements, and on other matches of the same requirement', () => {
     const before = [verdict(1, 'other match', 'correct'), verdict(2, 'a', 'correct')]
-    expect(applyVerdicts(before, [row(1, 'a')], 'incorrect', null)).toHaveLength(3)
+    expect(applyVerdicts(before, [row(1, 'a')], 'incorrect')).toHaveLength(3)
   })
 
   it('removes the verdict when it is withdrawn', () => {
     const before = [verdict(1, 'a', 'incorrect'), verdict(2, 'b', 'correct')]
-    expect(applyVerdicts(before, [row(1, 'a')], 'cleared', null)).toEqual([
-      verdict(2, 'b', 'correct'),
-    ])
+    expect(applyVerdicts(before, [row(1, 'a')], 'cleared')).toEqual([verdict(2, 'b', 'correct')])
   })
 
   it('does not change the list it was given', () => {
     const before = [verdict(1, 'a', 'correct')]
-    applyVerdicts(before, [row(1, 'a')], 'incorrect', null)
+    applyVerdicts(before, [row(1, 'a')], 'incorrect')
     expect(before[0]?.verdict).toBe('correct')
   })
 })

@@ -46,7 +46,7 @@ export interface Responses {
  * than polling. After a dropped connection the list is refetched, since pushes sent
  * meanwhile are gone. `documentId` null means results with nothing to save against.
  */
-export function useResponses(documentId: number | null, author: string): Responses {
+export function useResponses(documentId: number | null): Responses {
   const queryClient = useQueryClient()
   const [liveStatus, setLiveStatus] = useState<LiveStatus>('connecting')
 
@@ -101,7 +101,6 @@ export function useResponses(documentId: number | null, author: string): Respons
           requirementId,
           text,
           basedOnVersion,
-          author,
         })
         queryClient.setQueryData<ReviewerResponse[]>(key, (old) => upsertResponse(old ?? [], saved))
         void queryClient.invalidateQueries({
@@ -118,7 +117,7 @@ export function useResponses(documentId: number | null, author: string): Respons
         throw error
       }
     },
-    [documentId, author, queryClient],
+    [documentId, queryClient],
   )
 
   return {

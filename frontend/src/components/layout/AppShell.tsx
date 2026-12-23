@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 
 import { BackButton } from './BackButton'
@@ -10,7 +11,7 @@ function backFallback(pathname: string): string {
 }
 
 /** The frame around every page: skip link, header, a Back button, and the page itself. */
-export function AppShell() {
+export function AppShell({ account }: { account?: ReactNode }) {
   const { pathname } = useLocation()
   // The upload page is where everything starts: there is nothing to go back to.
   const showBack = pathname !== '/'
@@ -20,7 +21,7 @@ export function AppShell() {
       <a href="#main" className={styles.skip}>
         Skip to content
       </a>
-      <Header />
+      <Header account={account} />
       <main id="main" className={styles.main}>
         {showBack ? (
           <div className={styles.back}>

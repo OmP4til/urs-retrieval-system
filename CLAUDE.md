@@ -6,7 +6,7 @@ Rules for where things live in this repository. Follow them when adding files.
 
 | Location | What belongs there | What does not |
 |---|---|---|
-| **root** | Entry points you run directly, plus configuration: `config.py`, `requirements*.txt`, `README.md`, `.env.example`, and CLI scripts such as `standalone_holistic_extraction_ocr.py`, `run_api.py` and `run_worker.py` | Anything you would not run or edit as configuration |
+| **root** | Entry points you run directly, plus configuration: `config.py`, `requirements*.txt`, `README.md`, `.env.example`, and CLI scripts such as `standalone_holistic_extraction_ocr.py`, `run_api.py`, `run_worker.py` and `manage_users.py` | Anything you would not run or edit as configuration |
 | **`api/`** | The HTTP layer only: routes, response schemas, the app factory. Each endpoint validates input, calls into `utils/`, and returns JSON | Business logic, SQL, or model loading — put that in `utils/` |
 | **`frontend/`** | The React app (TypeScript, Vite). Everything in it follows the structure and rules in *The frontend* below | Python, or hand-written files in `frontend/dist/` (build output) |
 | **`utils/`** | Importable library code. The only package `api/`, the workers and the CLIs import from | Scripts meant to be executed directly |
@@ -79,6 +79,17 @@ separate processes. They share code through `utils/` and nothing else.
   (`utils.repository`, `utils.job_store`, `utils.db_config`,
   `utils.matching_service`) are the API's data access. Anything slow is a job:
   the endpoint enqueues it and a worker does the work.
+- **Everyone signs in, and access is closed by default.** `api/auth.py` refuses every `/api` path,
+  WebSockets included, unless it is in `OPEN_PATHS`; do not add to that list. Whose work something is
+  comes from `current_user(request)`, never from the request's body. The rules (addresses at
+  `LOGIN_EMAIL_DOMAIN`, unique names, scrypt hashes, sessions stored as hashes, the limit on guesses)
+  are in `utils/accounts.py`, and accounts are managed with `manage_users.py`.
+  `tests/test_accounts.py` walks every route and fails if one answers a stranger.
+- **Database connections come from `utils/database.py`.** One small pool per database per process,
+  used as `jobs_db.run(work)` or `requirements_db.run(work)`. Never open a connection per request or
+  per thread: that used up all 100 of PostgreSQL's with 10 people. Do not call the database again
+  from inside `work`; it would wait for a second connection while holding the first.
+  `tests/test_database.py` pins what happens when PostgreSQL restarts.
 - **One embedding model per process.** Get it with
   `utils.embedding_model.get_embedding_model()`; never construct `SentenceTransformer`
   yourself. Each module that did so held its own 1.3 GB copy (a match worker held
@@ -158,7 +169,7 @@ process answers the pages and `/api`.
 frontend/src/
   app/          wiring only: providers, router, the not-found page
   api/          the ONLY code that talks to the server: types, client, one file per resource
-  features/     one folder per screen area: upload, jobs, matches, documents
+  features/     one folder per screen area: upload, jobs, matches, documents, activity, auth
     <feature>/    its pages, components, hooks and helpers, plus an index.ts (its public face)
   components/   shared building blocks
     ui/           buttons, cards, progress bars: no knowledge of the app's data

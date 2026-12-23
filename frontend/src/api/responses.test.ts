@@ -32,7 +32,7 @@ describe('listResponses', () => {
 })
 
 describe('saveResponse', () => {
-  it('PUTs the text, the version it was based on and the author as JSON', async () => {
+  it('PUTs the text and the version it was based on as JSON', async () => {
     const fetchMock = respond(200, saved)
     await expect(
       saveResponse({
@@ -40,7 +40,6 @@ describe('saveResponse', () => {
         requirementId: 7,
         text: 'We comply.',
         basedOnVersion: 0,
-        author: 'Asha',
       }),
     ).resolves.toEqual(saved)
 
@@ -48,18 +47,7 @@ describe('saveResponse', () => {
     expect(url).toBe('/api/documents/5/responses/7')
     expect(init.method).toBe('PUT')
     expect(new Headers(init.headers).get('Content-Type')).toBe('application/json')
-    expect(JSON.parse(init.body as string)).toEqual({
-      text: 'We comply.',
-      based_on_version: 0,
-      author: 'Asha',
-    })
-  })
-
-  it('leaves the author out when there is none, rather than sending an empty one', async () => {
-    const fetchMock = respond(200, saved)
-    await saveResponse({ documentId: 5, requirementId: 7, text: 'x', basedOnVersion: 1 })
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
-    expect(JSON.parse(init.body as string)).toEqual({ text: 'x', based_on_version: 1 })
+    expect(JSON.parse(init.body as string)).toEqual({ text: 'We comply.', based_on_version: 0 })
   })
 
   it('sends an empty text, which clears a response', async () => {

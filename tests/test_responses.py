@@ -19,15 +19,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from starlette.websockets import WebSocketDisconnect
 
 from api.events import MAX_QUEUED_EVENTS, LiveHub, saved_event
-from test_api import client_for
-from utils.responses import MAX_AUTHOR_CHARS, MAX_TEXT_CHARS, InMemoryResponseStore
+from test_api import client_for, sign_in
+from utils.responses import MAX_TEXT_CHARS, InMemoryResponseStore
 
 
 def put(client, requirement_id, text="An answer", version=0, author="Asha", document_id=7):
-    body = {"text": text, "based_on_version": version}
-    if author is not None:
-        body["author"] = author
-    return client.put(f"/api/documents/{document_id}/responses/{requirement_id}", json=body)
+    sign_in(client, author)
+    return client.put(f"/api/documents/{document_id}/responses/{requirement_id}",
+                      json={"text": text, "based_on_version": version})
 
 
 def receive_within(websocket, seconds=5):
@@ -204,7 +203,6 @@ def test_invalid_bodies_are_422():
     with client_for() as (client, _):
         assert put(client, 7, "x" * (MAX_TEXT_CHARS + 1)).status_code == 422
         assert put(client, 7, "x", version=-1).status_code == 422
-        assert put(client, 7, "x", author="a" * (MAX_AUTHOR_CHARS + 1)).status_code == 422
         assert client.put("/api/documents/7/responses/7", json={"text": "x"}).status_code == 422   # no version
         assert client.get("/api/documents/7/responses").json() == []
 
@@ -214,11 +212,11 @@ def test_the_longest_allowed_response_is_accepted():
         assert put(client, 7, "x" * MAX_TEXT_CHARS).status_code == 200
 
 
-def test_the_author_is_tidied_and_a_blank_one_becomes_none():
+def test_a_response_carries_the_signed_in_name_whatever_the_request_claims():
     with client_for() as (client, _):
-        assert put(client, 7, "a", author="  Asha\tPatel \x00 ").json()['author'] == "Asha Patel"
-        assert put(client, 8, "b", author="   ").json()['author'] is None
-        assert put(client, 9, "c", author=None).json()['author'] is None
+        saved = client.put("/api/documents/7/responses/7",
+                           json={"text": "a", "based_on_version": 0, "author": "Ben"})
+        assert saved.json()['author'] == "Asha"
 
 
 def test_an_empty_response_can_be_saved():

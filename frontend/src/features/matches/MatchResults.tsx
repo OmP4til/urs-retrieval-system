@@ -7,7 +7,6 @@ import { downloadCsv } from '@/lib/download'
 import { pluralize } from '@/lib/format'
 import { sortBySimilarity } from '@/lib/sort'
 
-import { AuthorField } from './AuthorField'
 import { DistributionBar } from './DistributionBar'
 import { allResultsCsv, csvFileName, tableCsv } from './exportCsv'
 import { filterRows, indexRows, type IndexedRow } from './filterRows'
@@ -18,7 +17,6 @@ import { PreferenceNote } from './PreferenceNote'
 import { ResultFinder } from './ResultFinder'
 import { ResultTable } from './ResultTable'
 import { TABLE_ORDER, TABLES, type TableId } from './tableSpecs'
-import { useAuthorName } from './useAuthorName'
 import { useFeedback } from './useFeedback'
 import { useResponses } from './useResponses'
 import { WordExportCard } from './WordExportCard'
@@ -31,9 +29,8 @@ interface MatchResultsProps {
 
 /** The outcome of matching a document: the counts, the three tables, and the exports. */
 export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
-  const [author, setAuthor] = useAuthorName()
-  const responses = useResponses(result.document.id, author)
-  const feedback = useFeedback(result.document.id, author)
+  const responses = useResponses(result.document.id)
+  const feedback = useFeedback(result.document.id)
   const rematch = useMutation({ mutationFn: matchDocument })
   const documentId = result.document.id
   const { counts } = result
@@ -126,26 +123,23 @@ export function MatchResults({ result, onMatchAgain }: MatchResultsProps) {
             CSV instead.
           </Notice>
         ) : (
-          <>
-            <div className={styles.toolbar}>
-              <AuthorField value={author} onChange={setAuthor} />
-              <details className={styles.help}>
-                <summary>How saving and verdicts work</summary>
-                <ul className={styles.tips}>
-                  <li>
-                    Responses are saved as you type and shared with everyone viewing this document.
-                    If two people edit the same one, you choose which to keep.
-                  </li>
-                  <li>
-                    Mark a match <strong>Correct</strong> or <strong>Wrong</strong> and the system
-                    remembers it for this requirement and any near-identical one, in every document.
-                    Tick several rows to mark them together.
-                  </li>
-                </ul>
-              </details>
-              <LiveBadge status={responses.liveStatus} />
-            </div>
-          </>
+          <div className={styles.toolbar}>
+            <details className={styles.help}>
+              <summary>How saving and verdicts work</summary>
+              <ul className={styles.tips}>
+                <li>
+                  Responses are saved as you type, with your name, and shared with everyone viewing
+                  this document. If two people edit the same one, you choose which to keep.
+                </li>
+                <li>
+                  Mark a match <strong>Correct</strong> or <strong>Wrong</strong> and the system
+                  remembers it for this requirement and any near-identical one, in every document.
+                  Tick several rows to mark them together.
+                </li>
+              </ul>
+            </details>
+            <LiveBadge status={responses.liveStatus} />
+          </div>
         )}
         {documentId !== null ? <WordExportCard documentId={documentId} /> : null}
         {feedback.savedCount > 0 && documentId !== null ? (

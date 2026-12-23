@@ -41,6 +41,8 @@ import json
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from utils.database import Database, jobs_db
+
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS requirement_responses (
     requirement_id  bigint PRIMARY KEY,
@@ -114,37 +116,10 @@ def _as_version(row: tuple) -> Version:
 
 
 class ResponseStore:
-    """PostgreSQL-backed. One connection per thread, reopened if it drops."""
+    """PostgreSQL-backed, through the shared connection pool."""
 
-    def __init__(self, conninfo: Optional[str] = None):
-        self._conninfo = conninfo
-        self._local = threading.local()
-
-    def _conn(self):
-        import psycopg
-        conn = getattr(self._local, 'conn', None)
-        if conn is None or conn.closed:
-            conninfo = self._conninfo
-            if conninfo is None:
-                from utils.db_config import jobs_conninfo
-                conninfo = jobs_conninfo()
-            conn = psycopg.connect(conninfo)
-            self._local.conn = conn
-        return conn
-
-    def _run(self, work: Callable[[Any], Any]) -> Any:
-        """Run ``work(connection)`` in a transaction; reopen a dropped connection once."""
-        import psycopg
-        for attempt in (1, 2):
-            try:
-                conn = self._conn()
-                with conn.transaction():
-                    return work(conn)
-            except psycopg.OperationalError:
-                self._local.conn = None
-                if attempt == 2:
-                    raise
-        return None   # unreachable; keeps the type checker content
+    def __init__(self, database: Database = jobs_db):
+        self._run = database.run
 
     # ------------------------------------------------------------------ #
     def apply_schema(self) -> None:

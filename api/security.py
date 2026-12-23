@@ -1,8 +1,8 @@
 """
 Protection against other websites, and safer defaults for the pages.
 
-There is no login, so the only thing keeping a stranger's web page from using this app is
-the browser's own rules, and those leave two gaps:
+Signing in (``api/auth.py``) keeps strangers out, but a browser that is signed in could still be
+used by a stranger's web page. The browser's own rules leave two gaps:
 
 * A page on any site can submit a plain form (multipart upload, or a POST with no body) to
   ``http://localhost:8000``, and the browser sends it. That is enough to upload files or queue
@@ -21,7 +21,8 @@ known by: ``localhost``, its own machine name, a plain IP address (which nobody 
 re-point), or a name listed in ``URS_ALLOWED_HOSTS``.
 
 The headers keep a browser from guessing at types, from putting the app in a frame, and from
-loading anything the app did not ship.
+loading anything the app did not ship. A body larger than the address could need is refused
+before it is read.
 """
 
 import ipaddress
@@ -43,6 +44,29 @@ SECURITY_HEADERS = (
         b"frame-src blob:; "
         b"frame-ancestors 'none'; base-uri 'self'; form-action 'self'")),
 )
+
+
+MB = 1024 * 1024
+
+
+def _body_limit(path: str) -> int:
+    """The largest body, in bytes, that any request to ``path`` needs."""
+    if path == "/api/documents":
+        from config import MAX_UPLOAD_MB
+        return (MAX_UPLOAD_MB + 1) * MB              # the endpoint measures the file itself
+    return 64 * 1024 if path.startswith("/api/auth/") else 32 * MB
+
+
+def _body_problem(scope: dict):
+    """(status, message) for a body that is too large or does not say how large it is, or None."""
+    length = _header(scope, b"content-length")
+    if not length:
+        # Browsers always say. Without it the size is known only after reading everything.
+        return ((411, "The request must say how large it is.")
+                if _header(scope, b"transfer-encoding") else None)
+    if not length.isdigit() or int(length) > _body_limit(scope["path"]):
+        return 413, "The request is too large."
+    return None
 
 
 def _header(scope: dict, name: bytes) -> str:
@@ -112,6 +136,10 @@ class SecurityMiddleware:
                 return
             if scope["method"] not in SAFE_METHODS and is_cross_origin(scope):
                 await _refuse(send, 403, "Cross-site requests are not allowed.")
+                return
+            problem = _body_problem(scope)
+            if problem:
+                await _refuse(send, *problem)
                 return
 
             async def send_with_headers(message):

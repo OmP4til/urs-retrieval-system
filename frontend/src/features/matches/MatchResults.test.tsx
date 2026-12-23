@@ -175,7 +175,7 @@ describe('responses', () => {
     await loaded()
   })
 
-  it('saves what is typed against the right requirement, with the version and the name', async () => {
+  it('saves what is typed against the right requirement, with the version', async () => {
     const user = userEvent.setup()
     api.saveResponse.mockImplementation(
       ({ requirementId, text }: { requirementId: number; text: string }) =>
@@ -184,7 +184,6 @@ describe('responses', () => {
     renderResults()
     await loaded()
 
-    await user.type(screen.getByRole('textbox', { name: 'Your name' }), 'Asha Patel')
     await user.type(boxesIn('No Match')[1]!, 'We will supply X.')
     await user.tab()
 
@@ -194,7 +193,6 @@ describe('responses', () => {
       requirementId: 106, // the second unmatched requirement
       text: 'We will supply X.',
       basedOnVersion: 0,
-      author: 'Asha Patel',
     })
   })
 
@@ -242,13 +240,6 @@ describe('responses', () => {
         text: 'Existing plus more',
       }),
     )
-  })
-
-  it('remembers the reviewer’s name for next time', async () => {
-    const user = userEvent.setup()
-    renderResults()
-    await user.type(screen.getByRole('textbox', { name: 'Your name' }), 'Asha')
-    expect(window.localStorage.getItem('urs.authorName')).toBe('"Asha"')
   })
 
   it('shows another reviewer’s save as it happens', async () => {
@@ -366,7 +357,6 @@ describe('verdicts', () => {
     await waitFor(() => expect(api.saveFeedback).toHaveBeenCalledTimes(1))
     expect(api.saveFeedback).toHaveBeenCalledWith({
       documentId: 6032,
-      author: '',
       items: [
         {
           requirement_id: 103,

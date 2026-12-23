@@ -12,7 +12,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from api import schemas
-from utils import docx_responses, jobs, uploads
+from api.auth import COOKIE, current_user
+from utils import docx_responses, jobs, uploads, word_export
 from utils.comment_format import extract_clean_comments
 from utils.document_profiles import MAX_CUSTOMER_CHARS, clean_customer, customer_names
 from utils.ingest import MODE_MATCH, MODE_STORE, MODES
@@ -23,6 +24,9 @@ logger = logging.getLogger(__name__)
 
 # How often the event stream re-reads a job's state.
 EVENT_POLL_SECONDS = 1.0
+
+# How often an open live connection checks that its person is still signed in.
+SESSION_CHECK_SECONDS = 60.0
 
 
 def _services(request: Request) -> jobs.Services:
@@ -53,11 +57,7 @@ async def _get_job(request: Request, job_id: int):
 async def health(request: Request):
     svc = _services(request)
     requirements_ok = await run_in_threadpool(svc.repository.check_connection)
-    try:
-        await run_in_threadpool(svc.store.get_progress, 0)
-        jobs_ok = True
-    except Exception:
-        jobs_ok = False
+    jobs_ok = await run_in_threadpool(svc.store.check_connection)
     return {'status': 'ok' if requirements_ok and jobs_ok else 'degraded',
             'requirements_db': requirements_ok, 'jobs_db': jobs_ok}
 
@@ -129,13 +129,9 @@ async def document_requirements(request: Request, document_id: int,
                                 only_commented: bool = False,
                                 limit: int = Query(100, ge=1, le=1000),
                                 offset: int = Query(0, ge=0, le=MAX_OFFSET)):
-    repo = _services(request).repository
-    document = await run_in_threadpool(repo.get_document, document_id)
-    if document is None:
-        raise HTTPException(status_code=404, detail=f"No document with id {document_id}")
-
-    rows = await run_in_threadpool(repo.get_requirements, document['name'],
-                                   only_commented, limit, offset)
+    document = await _require_document(request, document_id)
+    rows = await run_in_threadpool(_services(request).repository.get_requirements,
+                                   document['name'], only_commented, limit, offset)
     return [{
         'id': r['id'],
         'text': r['requirement'],
@@ -268,8 +264,8 @@ async def save_response(request: Request, document_id: int, requirement_id: int,
     await _require_requirement(request, document, requirement_id)
 
     saved, response = await run_in_threadpool(
-        svc.responses.save, document_id, requirement_id, body.text, body.author,
-        body.based_on_version)
+        svc.responses.save, document_id, requirement_id, body.text,
+        current_user(request).name, body.based_on_version)
     if not saved:
         gone = response['version'] == 0
         return JSONResponse(status_code=409, content={
@@ -284,61 +280,29 @@ async def save_response(request: Request, document_id: int, requirement_id: int,
 # The customer's Word file, with the responses written into it
 # --------------------------------------------------------------------------- #
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-NOT_KEPT = ("The original Word file was not kept for this document. Upload it again, with "
-            "\"Force reprocess\" ticked, to enable this.")
-
-
-def _export_inputs(svc: jobs.Services, document: dict):
-    """The kept file's bytes, the document's requirements in order, and its saved responses."""
-    relative = svc.files.get(document['name'])
-    if not relative:
-        return None
-    try:
-        data = uploads.resolve_upload(relative, svc.uploads_dir).read_bytes()
-    except (ValueError, FileNotFoundError):
-        return None
-    requirements = [{'id': row['id'], 'text': row['requirement']}
-                    for row in svc.repository.get_requirements(document['name'])]
-    responses = {row['requirement_id']: {'text': row['text'], 'author': row['author']}
-                 for row in svc.responses.list_for_document(document['id']) if row['text'].strip()}
-    return data, requirements, responses
+_STYLE = Query(docx_responses.STYLE_AUTO, pattern=f"^({'|'.join(docx_responses.STYLES)})$")
 
 
 @router.get("/documents/{document_id}/word-export", response_model=schemas.WordExport)
-async def word_export(request: Request, document_id: int,
-                      style: str = Query(docx_responses.STYLE_AUTO,
-                                         pattern=f"^({'|'.join(docx_responses.STYLES)})$")):
+async def word_export_preview(request: Request, document_id: int, style: str = _STYLE):
     """What downloading the document with its responses written in would do, without doing it."""
-    svc = _services(request)
     document = await _require_document(request, document_id)
-
-    def build() -> dict:
-        inputs = _export_inputs(svc, document)
-        if inputs is None:
-            return {'available': False, 'message': NOT_KEPT}
-        data, requirements, responses = inputs
-        summary = docx_responses.preview(data, requirements, responses, style)
-        texts = {r['id']: r['text'] for r in requirements}
-        summary['unplaced'] = [{**item, 'text': texts.get(item['requirement_id'], '')[:300]}
-                               for item in summary['unplaced']]
-        return {'available': True, **summary}
-
-    return await run_in_threadpool(build)
+    try:
+        summary = await run_in_threadpool(
+            word_export.preview, _services(request), document, style)
+    except word_export.FileNotKept as exc:
+        return {'available': False, 'message': str(exc)}
+    return {'available': True, **summary}
 
 
 @router.get("/documents/{document_id}/word-export/file")
-async def word_export_file(request: Request, document_id: int,
-                           style: str = Query(docx_responses.STYLE_AUTO,
-                                              pattern=f"^({'|'.join(docx_responses.STYLES)})$")):
+async def word_export_file(request: Request, document_id: int, style: str = _STYLE):
     """The customer's Word file with the reviewers' responses written into it."""
-    svc = _services(request)
     document = await _require_document(request, document_id)
-    inputs = await run_in_threadpool(_export_inputs, svc, document)
-    if inputs is None:
-        raise HTTPException(status_code=409, detail=NOT_KEPT)
-    data, requirements, responses = inputs
-    content, _ = await run_in_threadpool(
-        docx_responses.export, data, requirements, responses, style)
+    try:
+        content = await run_in_threadpool(word_export.build, _services(request), document, style)
+    except word_export.FileNotKept as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
 
     stem = document['name'].rsplit('.', 1)[0]
     name = f"{stem} - with responses.docx"
@@ -389,7 +353,7 @@ async def save_feedback(request: Request, document_id: int, body: schemas.Feedba
 
     rows = [prepare_item(item.model_dump(), stored[item.requirement_id]['text'],
                          stored[item.requirement_id]['vector'], document['id'], document['name'],
-                         body.author)
+                         current_user(request).name)
             for item in body.items]
     await run_in_threadpool(svc.feedback.record, rows)
     return [_as_feedback_verdict(row) for row in rows if row['verdict'] != 'cleared']
@@ -430,13 +394,24 @@ async def live_responses(websocket: WebSocket, document_id: int):
         except WebSocketDisconnect:
             return
 
+    async def signed_out() -> None:
+        """Return once the session has ended: signed out, expired, or the account switched off."""
+        token = websocket.cookies.get(COOKIE)
+        while await run_in_threadpool(svc.accounts.user_for, token):
+            await asyncio.sleep(SESSION_CHECK_SECONDS)
+
     reader = asyncio.create_task(drain())
+    session = asyncio.create_task(signed_out())
     try:
         while True:
             getter = asyncio.create_task(subscription.queue.get())
-            await asyncio.wait({getter, reader}, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait({getter, reader, session}, return_when=asyncio.FIRST_COMPLETED)
             if reader.done():
                 getter.cancel()
+                break
+            if session.done():
+                getter.cancel()
+                await websocket.close(code=1008)
                 break
             if subscription.overflowed:
                 await websocket.close(code=1013)  # too far behind: reconnect and refetch
@@ -446,15 +421,14 @@ async def live_responses(websocket: WebSocket, document_id: int):
         pass                                       # the client went away mid-send
     finally:
         reader.cancel()
+        session.cancel()
         hub.unsubscribe(subscription)
 
 
 @router.post("/documents/{document_id}/match", response_model=schemas.JobCreated, status_code=202)
 async def match_document(request: Request, document_id: int):
     """Queue a match of a stored document. Returns at once; follow the job."""
-    document = await run_in_threadpool(_services(request).repository.get_document, document_id)
-    if document is None:
-        raise HTTPException(status_code=404, detail=f"No document with id {document_id}")
+    await _require_document(request, document_id)
     return {'job_id': await jobs.enqueue_match(document_id)}
 
 
@@ -475,7 +449,8 @@ async def list_jobs(request: Request, limit: int = Query(50, ge=1, le=200)):
 
     def read_state():
         times = store.get_queued_times([job.id for job in found])
-        return [{**jobs.job_summary(job, store.get_progress(job.id)), 'created_at': times.get(job.id)}
+        progress = store.get_progress_for([job.id for job in found])
+        return [{**jobs.job_summary(job, progress.get(job.id)), 'created_at': times.get(job.id)}
                 for job in found]
 
     return await run_in_threadpool(read_state)
@@ -491,13 +466,13 @@ async def get_job(request: Request, job_id: int):
 @router.get("/jobs/{job_id}/result", response_model=schemas.JobResult)
 async def get_job_result(request: Request, job_id: int):
     job = await _get_job(request, job_id)
-    result = await run_in_threadpool(_services(request).store.get_result, job_id)
+    result = await run_in_threadpool(_services(request).store.get_result_json, job_id)
     if result is None:
         status = jobs.public_status(job.status)
         if status in ('queued', 'running'):
             raise HTTPException(status_code=409, detail=f"Job {job_id} is {status}")
         raise HTTPException(status_code=404, detail=f"Job {job_id} has no result ({status})")
-    return result
+    return Response(content=result, media_type="application/json")
 
 
 @router.get("/jobs/{job_id}/events")

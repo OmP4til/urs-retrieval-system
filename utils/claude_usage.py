@@ -7,9 +7,10 @@ before it sends the next request. Created by ``scripts/migrate_jobs_schema.py``.
 involved, so the API can use it.
 """
 
-import threading
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
+
+from utils.database import Database, jobs_db
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS claude_usage (
@@ -38,30 +39,10 @@ def month_start(now: Optional[datetime] = None) -> datetime:
 
 
 class ClaudeUsageStore:
-    """PostgreSQL-backed. One connection per thread, reopened if it drops."""
+    """PostgreSQL-backed, through the shared connection pool."""
 
-    def __init__(self, conninfo: Optional[str] = None):
-        self._conninfo = conninfo
-        self._local = threading.local()
-
-    def _run(self, work: Callable[[Any], Any]) -> Any:
-        import psycopg
-        for attempt in (1, 2):
-            try:
-                conn = getattr(self._local, "conn", None)
-                if conn is None or conn.closed:
-                    conninfo = self._conninfo
-                    if conninfo is None:
-                        from utils.db_config import jobs_conninfo
-                        conninfo = jobs_conninfo()
-                    conn = self._local.conn = psycopg.connect(conninfo)
-                with conn.transaction():
-                    return work(conn)
-            except psycopg.OperationalError:
-                self._local.conn = None
-                if attempt == 2:
-                    raise
-        return None
+    def __init__(self, database: Database = jobs_db):
+        self._run = database.run
 
     def apply_schema(self) -> None:
         self._run(lambda conn: conn.execute(SCHEMA_SQL))

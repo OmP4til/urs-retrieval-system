@@ -15,41 +15,22 @@ for as long as the document's first row exists. Lookups are by exact name, never
 ``LIKE``, so one document's name cannot match another's.
 """
 
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
-from utils.db_config import connection_params
+from utils.database import Database, requirements_db
 
 
 class RequirementsRepository:
-    def __init__(self, connect: Optional[Callable[[], Any]] = None):
-        """
-        Args:
-            connect: returns a new DB-API connection. Defaults to psycopg2
-                against the requirements database; tests pass a fake.
-        """
-        self._connect = connect or self._default_connect
-
-    @staticmethod
-    def _default_connect():
-        import psycopg2
-        return psycopg2.connect(**connection_params())
+    def __init__(self, database: Database = requirements_db):
+        """``database`` has a ``run(work)`` like ``utils.database.Database``; tests pass a fake."""
+        self._database = database
 
     def _query(self, sql: str, params: tuple = ()) -> List[tuple]:
-        conn = self._connect()
-        try:
-            with conn.cursor() as cur:
-                cur.execute(sql, params)
-                return cur.fetchall()
-        finally:
-            conn.close()
+        return self._database.run(lambda conn: conn.execute(sql, params).fetchall())
 
     # ------------------------------------------------------------------ #
     def check_connection(self) -> bool:
-        try:
-            self._query("SELECT 1")
-            return True
-        except Exception:
-            return False
+        return self._database.answers()
 
     def list_documents(self) -> List[Dict[str, Any]]:
         """Every document with its requirement count, newest first."""

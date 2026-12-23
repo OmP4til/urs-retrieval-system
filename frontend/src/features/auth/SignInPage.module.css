@@ -1,0 +1,48 @@
+.page {
+  display: grid;
+  place-items: center;
+  /* Scrolls by itself, so the app that replaces it does not open part-way down. */
+  height: 100vh;
+  overflow-y: auto;
+  padding: var(--gutter);
+  border-top: 3px solid var(--red);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: min(27rem, 100%);
+  padding: var(--space-6);
+  border: 1px solid var(--grey-4);
+  border-radius: var(--radius-lg);
+  background: var(--white);
+  box-shadow: var(--shadow-md);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.logo {
+  display: block;
+  width: auto;
+  height: 36px;
+}
+
+.name {
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+
+.other {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--grey-4);
+}
+
+.help {
+  color: var(--grey-1);
+  font-size: var(--text-sm);
+}

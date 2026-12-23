@@ -1,4 +1,5 @@
-export { ApiError } from './client'
+export { ApiError, onSignInNeeded } from './client'
+export * from './auth'
 export * from './documents'
 export * from './profiles'
 export * from './jobs'

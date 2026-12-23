@@ -9,8 +9,8 @@ default asyncio event loop (Proactor) cannot drive async psycopg, so the job
 queue's connection pool never connects and startup hangs. This runs uvicorn on
 a selector loop, which can.
 
-Listens on API_HOST:API_PORT (127.0.0.1:8000 by default). There is no login yet,
-so do not expose it beyond a trusted network.
+Listens on API_HOST:API_PORT (127.0.0.1:8000 by default). Set API_HOST=0.0.0.0 to let
+other computers on the company network open it.
 """
 
 import asyncio

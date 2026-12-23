@@ -16,54 +16,46 @@ from pathlib import Path
 os.environ.setdefault("POSTGRES_PASSWORD", "unused-in-tests")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from utils.database import Database
 from utils.repository import RequirementsRepository
 
 
-class FakeCursor:
-    def __init__(self, conn):
-        self.conn = conn
+class FakeDatabase:
+    """Stands in for utils.database.Database: records what is run and answers with fixed rows."""
 
-    def __enter__(self):
-        return self
+    def __init__(self, rows=()):
+        self.rows, self.executed = list(rows), []
 
-    def __exit__(self, *exc):
-        return False
+    def run(self, work, timeout=None):
+        return work(self)
 
     def execute(self, sql, params=()):
-        self.conn.executed.append((" ".join(sql.split()), tuple(params)))
+        self.executed.append((" ".join(sql.split()), tuple(params)))
+        return self
 
     def fetchall(self):
-        return self.conn.rows
+        return self.rows
 
-
-class FakeConnection:
-    def __init__(self, rows=()):
-        self.rows, self.executed, self.closed = list(rows), [], False
-
-    def cursor(self):
-        return FakeCursor(self)
-
-    def close(self):
-        self.closed = True
+    def answers(self):
+        return True
 
 
 def repo_with(rows=()):
-    conn = FakeConnection(rows)
-    return RequirementsRepository(connect=lambda: conn), conn
+    database = FakeDatabase(rows)
+    return RequirementsRepository(database), database
 
 
-def test_list_documents_maps_rows_and_closes_the_connection():
-    repo, conn = repo_with([(15, 'B.docx', 4), (3, 'A.docx', 9)])
+def test_list_documents_maps_rows():
+    repo, _ = repo_with([(15, 'B.docx', 4), (3, 'A.docx', 9)])
     assert repo.list_documents() == [
         {'id': 15, 'name': 'B.docx', 'requirement_count': 4},
         {'id': 3, 'name': 'A.docx', 'requirement_count': 9}]
-    assert conn.closed
 
 
 def test_get_document_is_looked_up_by_its_smallest_row_id():
-    repo, conn = repo_with([(3, 'A.docx', 9)])
+    repo, database = repo_with([(3, 'A.docx', 9)])
     assert repo.get_document(3) == {'id': 3, 'name': 'A.docx', 'requirement_count': 9}
-    sql, params = conn.executed[0]
+    sql, params = database.executed[0]
     assert 'HAVING MIN(id) = %s' in sql and params == (3,)
 
 
@@ -73,26 +65,26 @@ def test_get_document_returns_none_when_nothing_matches():
 
 
 def test_requirements_match_the_exact_document_name_not_a_pattern():
-    repo, conn = repo_with([])
+    repo, database = repo_with([])
     repo.get_requirements("Spec (final).docx")
-    sql, params = conn.executed[0]
+    sql, params = database.executed[0]
     assert 'document_name = %s' in sql and 'LIKE' not in sql.upper()
     assert params == ("Spec (final).docx",)
 
 
 def test_requirements_paging_and_filter_become_sql():
-    repo, conn = repo_with([])
+    repo, database = repo_with([])
     repo.get_requirements("D.docx", only_commented=True, limit=25, offset=50)
-    sql, params = conn.executed[0]
+    sql, params = database.executed[0]
     assert "comments IS NOT NULL AND comments <> ''" in sql
     assert sql.endswith("ORDER BY id LIMIT %s OFFSET %s")
     assert params == ("D.docx", 25, 50)
 
 
 def test_requirements_without_paging_has_no_limit():
-    repo, conn = repo_with([])
+    repo, database = repo_with([])
     repo.get_requirements("D.docx")
-    sql, params = conn.executed[0]
+    sql, params = database.executed[0]
     assert 'LIMIT' not in sql and params == ("D.docx",)
 
 
@@ -107,11 +99,12 @@ def test_requirement_rows_get_category_and_priority_from_metadata():
 
 
 def test_check_connection_is_false_when_the_database_is_unreachable():
-    def refuse():
-        raise ConnectionError("no route")
-    assert RequirementsRepository(connect=refuse).check_connection() is False
-    repo, _ = repo_with([(1,)])
-    assert repo.check_connection() is True
+    nowhere = Database(lambda: "host=127.0.0.1 port=1 connect_timeout=1")
+    try:
+        assert nowhere.answers(timeout=0.3) is False
+        assert repo_with()[0].check_connection() is True
+    finally:
+        nowhere.close()
 
 
 if __name__ == "__main__":

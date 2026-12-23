@@ -218,13 +218,26 @@ export function isTerminal(status: JobStatus): boolean {
   return status === 'succeeded' || status === 'failed' || status === 'cancelled'
 }
 
+// ---- Signing in --------------------------------------------------------------
+
+export interface SignedInUser {
+  email: string
+  name: string
+}
+
+export interface Session {
+  user: SignedInUser | null
+  /** Accounts must have an address at this domain. */
+  email_domain: string
+}
+
 // ---- Reviewer responses ------------------------------------------------------
 
 export interface ReviewerResponse {
   requirement_id: number
   document_id: number
   text: string
-  /** A self-declared display name; there is no login. */
+  /** The name on the account that saved it. Null on answers from before there were accounts. */
   author: string | null
   /** Starts at 1; bumped by every save. Saving needs the version you were looking at. */
   version: number

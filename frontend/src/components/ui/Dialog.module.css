@@ -1,0 +1,19 @@
+.dialog {
+  width: min(28rem, calc(100vw - 2 * var(--gutter)));
+  padding: var(--space-6);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--white);
+  color: var(--ink);
+  box-shadow: var(--shadow-md);
+}
+
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.dialog::backdrop {
+  background: rgb(16 24 40 / 45%);
+}

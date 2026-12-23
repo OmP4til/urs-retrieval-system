@@ -1,5 +1,7 @@
 // Lint rules for the frontend. Everything here is an error, not a warning: a rule
 // worth having is a rule that fails the build.
+import { readdirSync } from 'node:fs'
+
 import js from '@eslint/js'
 import prettier from 'eslint-config-prettier'
 import jsxA11y from 'eslint-plugin-jsx-a11y'
@@ -7,6 +9,9 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
+
+// Read from the folder, so a new feature is covered without editing this file.
+const FEATURES = readdirSync(new URL('./src/features', import.meta.url))
 
 export default tseslint.config(
   { ignores: ['dist', 'coverage', 'node_modules'] },
@@ -94,18 +99,16 @@ export default tseslint.config(
 
   // Features are independent: one feature may not reach into another's internals.
   // They share only what lives in api/, components/, hooks/ and lib/.
-  ...['upload', 'jobs', 'matches', 'documents'].map((feature) => ({
+  ...FEATURES.map((feature) => ({
     files: [`src/features/${feature}/**/*.{ts,tsx}`],
     rules: {
       'no-restricted-imports': [
         'error',
         {
-          patterns: ['upload', 'jobs', 'matches', 'documents']
-            .filter((other) => other !== feature)
-            .map((other) => ({
-              group: [`@/features/${other}/*`],
-              message: `Do not import the internals of the ${other} feature; import its public index instead.`,
-            })),
+          patterns: FEATURES.filter((other) => other !== feature).map((other) => ({
+            group: [`@/features/${other}/*`],
+            message: `Do not import the internals of the ${other} feature; import its public index instead.`,
+          })),
         },
       ],
     },

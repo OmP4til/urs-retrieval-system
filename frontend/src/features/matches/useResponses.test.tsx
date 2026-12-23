@@ -38,12 +38,12 @@ const response = (
 let live: LiveHandlers
 const stopLive = vi.fn()
 
-function setup(documentId: number | null = 5, author = 'Asha') {
+function setup(documentId: number | null = 5) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   )
-  const hook = renderHook(() => useResponses(documentId, author), { wrapper })
+  const hook = renderHook(() => useResponses(documentId), { wrapper })
   return { ...hook, queryClient }
 }
 
@@ -187,10 +187,10 @@ describe('useResponses', () => {
     expect(result.current.liveStatus).toBe('reconnecting')
   })
 
-  it('saves through the API with the author, and shows the result at once', async () => {
-    const { result } = setup(5, 'Cleo')
+  it('saves through the API and shows the result at once', async () => {
+    const { result } = setup(5)
     await waitFor(() => expect(result.current.canSave).toBe(true))
-    api.saveResponse.mockResolvedValue({ ...response(7, 2, 'mine'), author: 'Cleo' })
+    api.saveResponse.mockResolvedValue(response(7, 2, 'mine'))
 
     await act(() => result.current.save(7, 'mine', 1))
 
@@ -199,7 +199,6 @@ describe('useResponses', () => {
       requirementId: 7,
       text: 'mine',
       basedOnVersion: 1,
-      author: 'Cleo',
     })
     await waitFor(() => expect(result.current.get(7)?.text).toBe('mine'))
   })

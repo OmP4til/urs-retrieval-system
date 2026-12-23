@@ -1,0 +1,40 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.label {
+  font-weight: 600;
+}
+
+.box {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--grey-2);
+  border-radius: var(--radius-md);
+  background: var(--white);
+}
+
+.box:focus-within {
+  box-shadow: var(--focus-ring);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.6rem 0.8rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+}
+
+/* The ring is drawn around the whole box instead. */
+.input:focus-visible {
+  box-shadow: none;
+}
+
+.hint {
+  color: var(--grey-1);
+  font-size: var(--text-sm);
+}

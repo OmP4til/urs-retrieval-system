@@ -90,8 +90,9 @@ class Services:
 
     def __init__(self, repository=None, store=None, master_db=None, vectorstore=None,
                  processor=None, uploads_dir=None, responses=None, master_statistics=None,
-                 feedback=None, abbreviations=None, profiles=None, files=None):
+                 feedback=None, abbreviations=None, profiles=None, files=None, accounts=None):
         self._repository = repository
+        self._accounts = accounts
         self._files = files
         self._profiles = profiles
         self._abbreviations = abbreviations
@@ -168,6 +169,14 @@ class Services:
             from utils.document_files import DocumentFileStore
             self._files = DocumentFileStore()
         return self._files
+
+    @property
+    def accounts(self):
+        """Who may sign in (see utils/accounts.py). Only the API uses it."""
+        if self._accounts is None:
+            from utils.accounts import Accounts
+            self._accounts = Accounts()
+        return self._accounts
 
     @property
     def uploads_dir(self):

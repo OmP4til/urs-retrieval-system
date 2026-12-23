@@ -19,10 +19,12 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from api import auth
 from api.events import LiveHub, listen_for_saves, saved_event
 from api.routes import router
 from api.security import SecurityMiddleware
 from utils import jobs
+from utils.accounts import AccountError
 from utils.responses import NOTIFY_CHANNEL
 
 logger = logging.getLogger(__name__)
@@ -99,12 +101,17 @@ def create_app(services: Optional[jobs.Services] = None,
                 listener.cancel()
                 await asyncio.gather(listener, return_exceptions=True)
 
-    application = FastAPI(title="URS Response API", version="0.1.0", lifespan=lifespan)
+    application = FastAPI(title="URS Response API", version="0.1.0", lifespan=lifespan,
+                          docs_url=None, redoc_url=None, openapi_url=None)
     application.state.services = services
     application.state.hub = hub
     application.state.queue = queue
+    application.add_exception_handler(AccountError, auth.refuse)
     from config import ALLOWED_HOSTS
+    # The last one added sees a request first: where it comes from, then who is asking.
+    application.add_middleware(auth.AuthMiddleware, accounts=services.accounts)
     application.add_middleware(SecurityMiddleware, allowed_hosts=ALLOWED_HOSTS)
+    application.include_router(auth.router)
     application.include_router(router)       # before the catch-all, so /api wins
     if serve_frontend:
         from config import FRONTEND_DIST

@@ -7,7 +7,8 @@ Create the job queue database and its tables. Safe to run more than once.
 Creates the database named by JOBS_DB (default ``urs_jobs``) if it does not
 exist, applies procrastinate's schema if it is not there yet, and creates the
 job_progress / job_results / requirement_responses / requirement_response_history /
-match_feedback / abbreviations / document_profiles / claude_usage / document_files tables. It never touches the requirements database.
+match_feedback / abbreviations / document_profiles / claude_usage / document_files /
+app_users / app_sessions tables. It never touches the requirements database.
 """
 
 import asyncio
@@ -20,6 +21,7 @@ import psycopg
 from psycopg import sql
 
 from utils.abbreviations import SCHEMA_SQL as ABBREVIATIONS_SCHEMA_SQL
+from utils.accounts import SCHEMA_SQL as ACCOUNTS_SCHEMA_SQL
 from utils.claude_usage import SCHEMA_SQL as CLAUDE_USAGE_SCHEMA_SQL
 from utils.document_files import SCHEMA_SQL as FILES_SCHEMA_SQL
 from utils.db_config import JOBS_DB_NAME, conninfo, jobs_conninfo
@@ -69,9 +71,10 @@ def main() -> None:
         conn.execute(PROFILES_SCHEMA_SQL)
         conn.execute(CLAUDE_USAGE_SCHEMA_SQL)
         conn.execute(FILES_SCHEMA_SQL)
+        conn.execute(ACCOUNTS_SCHEMA_SQL)
         conn.execute(BACKFILL_HISTORY_SQL)
     print("job_progress, job_results, requirement_responses (+ history), match_feedback, "
-          "abbreviations, document_profiles, claude_usage, document_files: ready")
+          "abbreviations, document_profiles, claude_usage, document_files, app_users, app_sessions: ready")
 
 
 if __name__ == "__main__":

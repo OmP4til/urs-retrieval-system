@@ -30,7 +30,6 @@ export function applyVerdicts(
   list: readonly FeedbackVerdict[],
   rows: readonly JudgeableRow[],
   verdict: VerdictKind | 'cleared',
-  author: string | null,
 ): FeedbackVerdict[] {
   const touched = new Set(rows.map((r) => keyOf(r.requirement_id, r.matched_requirement)))
   const kept = list.filter((v) => !touched.has(keyOf(v.requirement_id, v.matched_requirement)))
@@ -42,7 +41,8 @@ export function applyVerdicts(
       matched_requirement: r.matched_requirement,
       verdict,
       layer: r.layer,
-      author,
+      // The server adds the name and the time; the list has them when it is next loaded.
+      author: null,
       created_at: null,
     })),
   ]
@@ -79,7 +79,7 @@ export interface Feedback {
  * next time anything is matched; this hook only records it and shows what has been recorded.
  * `documentId` null means results with nothing stored to judge against.
  */
-export function useFeedback(documentId: number | null, author: string): Feedback {
+export function useFeedback(documentId: number | null): Feedback {
   const queryClient = useQueryClient()
   const [savedCount, setSavedCount] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -112,15 +112,11 @@ export function useFeedback(documentId: number | null, author: string): Feedback
       const key = queryKeys.feedback(documentId)
       const before = queryClient.getQueryData<FeedbackVerdict[]>(key) ?? []
       setError(null)
-      queryClient.setQueryData<FeedbackVerdict[]>(
-        key,
-        applyVerdicts(before, targets, verdict, author || null),
-      )
+      queryClient.setQueryData<FeedbackVerdict[]>(key, applyVerdicts(before, targets, verdict))
       try {
         await saveFeedback({
           documentId,
           items: targets.map((row) => toItem(row, verdict)),
-          author,
         })
         setSavedCount((count) => count + targets.length)
       } catch (failure) {
@@ -128,7 +124,7 @@ export function useFeedback(documentId: number | null, author: string): Feedback
         setError(failure instanceof Error ? failure.message : 'The verdict could not be saved.')
       }
     },
-    [documentId, author, queryClient],
+    [documentId, queryClient],
   )
 
   return {

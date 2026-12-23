@@ -135,7 +135,7 @@ What it does with them:
 
 What it does not do: retrain the embedding model, or lower the accept line. You can only judge matches
 the system showed you, which are the ones that already passed the line, so the evidence can raise it
-but not lower it. There is no login, so a verdict carries only the name typed in the "Your name" box.
+but not lower it. A verdict carries the name of the person who was signed in.
 After updating, run `python scripts/migrate_jobs_schema.py` once to create the verdict table.
 
 ### Speed and scale
@@ -192,7 +192,7 @@ only works in a signed-in user session.
 Or run the pieces yourself, each in its own terminal:
 
 ```powershell
-python run_api.py                    # http://127.0.0.1:8000  (docs at /docs)
+python run_api.py                    # http://127.0.0.1:8000
 python run_worker.py ingest          # reads uploaded .docx and .doc files
 python run_worker.py match           # matches stored documents against the history
 python run_worker.py maintenance     # requeues jobs whose worker crashed (always run this)
@@ -213,20 +213,41 @@ downloads the new files, another 6.2 GB, so keep that much disk free.
 
 Use these scripts rather than a bare `uvicorn`: on Windows the default event
 loop cannot drive the job queue's async database driver, and `uvicorn` alone hangs
-at startup. The API has no login yet and listens on localhost only.
+at startup. The API listens on this computer only until `API_HOST` is set (see below).
 
-Try it:
+### Signing in, and opening it to colleagues
+
+Everyone signs in. A person creates their own account on the first page, with their name, an email
+address ending in `@glatt.com` (`URS_LOGIN_EMAIL_DOMAIN`) and a password. Their name goes beside
+every response and verdict they save. A sign-in lasts 14 days (`URS_SESSION_DAYS`).
+
+Only the ending of the address is checked: no mail is sent, so nothing proves that the person owns
+it. Anyone who can open the page can therefore create an account, so keep it on the company network
+and look through the accounts now and then. They are managed on the computer that runs the app:
 
 ```powershell
-curl http://127.0.0.1:8000/api/documents
-curl -X POST http://127.0.0.1:8000/api/documents -F "file=@My URS.docx" -F mode=match
-curl http://127.0.0.1:8000/api/jobs/<job_id>/result
+python manage_users.py list
+python manage_users.py reset-password asha.patel@glatt.com   # they forgot it
+python manage_users.py disable asha.patel@glatt.com          # they left: signed out at once
 ```
+
+To let other computers open the app, put `API_HOST=0.0.0.0` in `.env`, restart it, and allow port
+8000 through this computer's firewall for the company network. Colleagues open
+`http://<this computer's name>:8000`. Over plain `http` passwords cross the network unencrypted; put
+the app behind HTTPS (a reverse proxy with a company certificate) before using it more widely.
+
+### Several people at once
+
+Reading, answering and judging work for everyone at the same time. Each program shares at most
+`DB_POOL_SIZE` (10) connections to each database, because PostgreSQL allows 100 in all: with one
+for every request, 10 people opening a result together made half the requests fail. Measured on a
+16-core PC: 10 people loading 10 requests each at the same moment were all answered, typically in
+under 0.8 s, and so were 20. Uploads and matches wait their turn: one Word file is read at a time
+(20 to 70 s each) and one match runs at a time (1 to 20 s each).
 
 Reviewers' responses in the result tables are saved on the server as they type and
 shared live with everyone viewing the same document; if two people edit the same
-response, each is shown the other's version and chooses which to keep. There is no
-login, so each person types a display name that is shown beside what they save.
+response, each is shown the other's version and chooses which to keep.
 Every version is kept: a **History** button on a saved response lists who wrote what, and
 **Restore this version** brings an overwritten answer back (as a new version, so nothing
 is ever rewritten).
@@ -234,7 +255,9 @@ is ever rewritten).
 Uploaded files wait in `uploads/` (override with `URS_UPLOADS_DIR`) until a worker
 has read them; the limit is `MAX_UPLOAD_MB` (default 200).
 
-**Security.** There is no login, so keep the API on a trusted network. What is built in:
+**Security.** Keep the app on a trusted network. What is built in: everything but the sign-in
+itself is refused to anyone not signed in (`api/auth.py`); passwords are stored as salted scrypt
+hashes and guessing is limited to 10 tries in 15 minutes for each address and computer;
 a request that a page on another website starts (an upload, a match, a live connection) is
 refused, because its `Origin` is not the address it was sent to (`api/security.py`); answers
 carry `X-Frame-Options`, `nosniff`, `Referrer-Policy` and a Content-Security-Policy; uploads

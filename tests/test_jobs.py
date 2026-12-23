@@ -28,6 +28,7 @@ from test_ingest import OTHERS, make_docx
 from test_matching_service import FakeMaster, FakeStore, hist_hit, master_hit
 from utils import jobs
 from utils.abbreviations import InMemoryAbbreviationStore
+from utils.accounts import Accounts, InMemoryAccountStore
 from utils.document_files import InMemoryDocumentFileStore
 from utils.document_profiles import InMemoryDocumentProfileStore
 from utils.feedback import InMemoryFeedbackStore
@@ -117,7 +118,8 @@ def make_services(store=None, master=None, vectorstore=None, processor=None, fee
                              feedback=feedback or InMemoryFeedbackStore(),
                              abbreviations=abbreviations or InMemoryAbbreviationStore(),
                              profiles=profiles or InMemoryDocumentProfileStore(),
-                             files=files or InMemoryDocumentFileStore())
+                             files=files or InMemoryDocumentFileStore(),
+                             accounts=Accounts(InMemoryAccountStore(), domain="glatt.com"))
     # A real temporary directory for uploads; it is removed when the services are dropped.
     services._tmp = tempfile.TemporaryDirectory()
     services._uploads_dir = Path(services._tmp.name)

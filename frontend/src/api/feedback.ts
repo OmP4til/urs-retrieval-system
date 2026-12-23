@@ -9,8 +9,6 @@ export function listFeedback(documentId: number): Promise<FeedbackVerdict[]> {
 export interface SaveFeedbackOptions {
   documentId: number
   items: readonly FeedbackItem[]
-  /** A display name. There is no login, so this is a label, not proof. */
-  author?: string
 }
 
 /**
@@ -20,12 +18,11 @@ export interface SaveFeedbackOptions {
 export function saveFeedback({
   documentId,
   items,
-  author,
 }: SaveFeedbackOptions): Promise<FeedbackVerdict[]> {
   return request<FeedbackVerdict[]>(`/documents/${documentId}/feedback`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ items, ...(author ? { author } : {}) }),
+    body: JSON.stringify({ items }),
   })
 }
 

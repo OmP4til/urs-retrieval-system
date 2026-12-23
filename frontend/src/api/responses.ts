@@ -22,8 +22,6 @@ export interface SaveResponseOptions {
   text: string
   /** The version of the response being edited; 0 if none had been saved. */
   basedOnVersion: number
-  /** A display name. There is no login, so this is a label, not proof. */
-  author?: string
 }
 
 function isReviewerResponse(value: unknown): value is ReviewerResponse {
@@ -45,17 +43,12 @@ export async function saveResponse({
   requirementId,
   text,
   basedOnVersion,
-  author,
 }: SaveResponseOptions): Promise<ReviewerResponse> {
   try {
     return await request<ReviewerResponse>(`/documents/${documentId}/responses/${requirementId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        text,
-        based_on_version: basedOnVersion,
-        ...(author ? { author } : {}),
-      }),
+      body: JSON.stringify({ text, based_on_version: basedOnVersion }),
     })
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {

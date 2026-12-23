@@ -73,6 +73,12 @@
     font-size: 1.3rem;
   }
 
+  /* A line of its own, under the name and the account. */
+  .nav {
+    flex-basis: 100%;
+    order: 1;
+  }
+
   /* The words say where each link goes; on a phone there is no room for the icons as well. */
   .link svg {
     display: none;

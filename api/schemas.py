@@ -2,10 +2,36 @@
 
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from utils.document_profiles import MAX_CUSTOMER_CHARS
-from utils.responses import MAX_AUTHOR_CHARS, MAX_TEXT_CHARS
+from utils.responses import MAX_TEXT_CHARS
+
+
+class SignedInUser(BaseModel):
+    email: str
+    name: str
+
+
+class Session(BaseModel):
+    """Who is signed in (null if nobody) and the domain accounts must belong to."""
+    user: Optional[SignedInUser] = None
+    email_domain: str
+
+
+# The lengths here only stop absurd input. The rules a person can act on are in utils/accounts.py.
+class LoginBody(BaseModel):
+    email: str = Field(max_length=1000)
+    password: str = Field(max_length=1000)
+
+
+class RegisterBody(LoginBody):
+    name: str = Field(max_length=1000)
+
+
+class PasswordBody(BaseModel):
+    current_password: str = Field(max_length=1000)
+    new_password: str = Field(max_length=1000)
 
 
 class Health(BaseModel):
@@ -101,24 +127,6 @@ class ResponseBody(BaseModel):
     text: str = Field(max_length=MAX_TEXT_CHARS)
     # The version of the response the reviewer was looking at; 0 if there was none yet.
     based_on_version: int = Field(ge=0, le=2**31 - 1)
-    # A self-declared display name. There is no login, so this is a label, not proof.
-    author: Optional[str] = Field(default=None, max_length=MAX_AUTHOR_CHARS)
-
-    @field_validator("author")
-    @classmethod
-    def tidy_author(cls, value: Optional[str]) -> Optional[str]:
-        return _tidy_author(value)
-
-
-def _tidy_author(value: Optional[str]) -> Optional[str]:
-    """A display name with control characters turned into spaces and whitespace collapsed."""
-    if value is None:
-        return None
-    # Control characters become spaces (a tab between two words must not glue them
-    # together), then runs of whitespace collapse to one.
-    spaced = "".join(" " if ch < " " or ch == "\x7f" else ch for ch in value)
-    cleaned = " ".join(spaced.split())
-    return cleaned or None
 
 
 class FeedbackItem(BaseModel):
@@ -136,13 +144,6 @@ class FeedbackItem(BaseModel):
 
 class FeedbackBody(BaseModel):
     items: List[FeedbackItem] = Field(min_length=1, max_length=500)
-    # A self-declared display name. There is no login, so this is a label, not proof.
-    author: Optional[str] = Field(default=None, max_length=MAX_AUTHOR_CHARS)
-
-    @field_validator("author")
-    @classmethod
-    def tidy_author(cls, value: Optional[str]) -> Optional[str]:
-        return _tidy_author(value)
 
 
 class FeedbackVerdict(BaseModel):
@@ -191,6 +192,7 @@ class MasterDatabaseStats(BaseModel):
     requirements_with_responses: int
     requirements_without_responses: int
     unique_deviation_ids: int
+
 
 class UnplacedResponse(BaseModel):
     requirement_id: int

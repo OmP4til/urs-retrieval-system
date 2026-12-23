@@ -25,6 +25,24 @@ Run it with `python run_api.py` and `python run_worker.py match` /
 
 ## Resources
 
+### Signing in
+
+Every `/api` request except the ones marked *open* needs the session cookie that signing in sets
+(`urs_session`: HttpOnly, SameSite=Lax, Secure over HTTPS). Without it the answer is `401`, before
+the body is read; a WebSocket is refused. The rule is applied to every path at once in `api/auth.py`,
+so a new endpoint is protected without doing anything.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/auth/session` | `{user: {email, name} \| null, email_domain}`. *open*, *built* |
+| `POST` | `/api/auth/register` | `{name, email, password}`. Creates an account and signs in: `201`. `400` if the address is not at `email_domain` or the password is weak, `409` if the address or the name is taken. *open*, *built* |
+| `POST` | `/api/auth/login` | `{email, password}`. `401` if either is wrong (it does not say which), `403` if the account is switched off, `429` after 10 tries in 15 minutes. *open*, *built* |
+| `POST` | `/api/auth/logout` | Ends the session. `204`. *open*, *built* |
+| `POST` | `/api/auth/password` | `{current_password, new_password}`. `204`, and every other session of that person ends. *built* |
+
+A request body has a size limit, checked from its `Content-Length` before it is read: 64 KB under
+`/api/auth/`, `MAX_UPLOAD_MB` for an upload, 32 MB for the rest (`413`, or `411` if the size is missing).
+
 ### Documents
 
 | Method | Path | Purpose |
@@ -35,7 +53,7 @@ Run it with `python run_api.py` and `python run_worker.py match` /
 | `PUT` | `/api/documents/{id}/profile` | `{customer, machine_types}` for a stored document. An empty customer keeps the one on file; the machine types are replaced. `422` for a type not on the list. *built* |
 | `GET` | `/api/documents/{id}/requirements` | Requirements with their parsed comments. Query: `only_commented`, `limit` (1-1000, default 100), `offset`. 404 for an unknown document. *built* |
 | `POST` | `/api/documents/{id}/match` | Queue a match of an already-stored document. Returns `202 {job_id}`. *built* |
-| `DELETE` | `/api/documents/{id}` | Remove one document. Left out of v1 (no login, so no admin to restrict it to). *new* |
+| `DELETE` | `/api/documents/{id}` | Remove one document. Left out of v1 (accounts have no admin role to restrict it to). *new* |
 
 ### Uploading
 
@@ -204,7 +222,7 @@ now saved on the server, which is what lets several people work on one document.
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/documents/{id}/responses` | Every response saved against the document's requirements. *built* |
-| `PUT` | `/api/documents/{id}/responses/{requirement_id}` | Save one. Body: `{text, based_on_version, author?}`. *built* |
+| `PUT` | `/api/documents/{id}/responses/{requirement_id}` | Save one. Body: `{text, based_on_version}`. *built* |
 | `GET` | `/api/documents/{id}/responses/{requirement_id}/history` | Every saved version, newest first. Query: `limit` (1-200, default 50). 404 as for `PUT`. *built* |
 
 A response belongs to a **stored requirement**, not to one match run, so it shows on
@@ -234,11 +252,11 @@ take the other.
 | `200` | Saved; the body is the response, at its new version |
 | `404` | Unknown document, or a requirement that is not part of it |
 | `409` | A newer version exists (or the response being updated no longer exists) |
-| `422` | `text` over 20,000 characters, `author` over 100, or a missing/negative version |
+| `422` | `text` over 20,000 characters, or a missing/negative version |
 
 `text` may be empty: clearing a response is a save, distinct from never having
-written one. `author` is a self-declared display name (no login): control characters
-become spaces and runs of whitespace collapse; blank means none.
+written one. `author` is the name on the account that saved it, whatever the request says.
+Responses from before there were accounts keep the name that was typed, or none.
 
 Responses live in the job queue database (`urs_jobs.requirement_responses`), never
 in the shared requirements database.
@@ -270,7 +288,7 @@ by Asha from the history, and Ben's page showed the restore without a reload.
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/documents/{id}/feedback` | The current verdicts on the document's matches: `[{requirement_id, matched_requirement, verdict, layer, author, created_at}]`. `verdict` is `correct` or `incorrect`; a withdrawn one is not listed. *built* |
-| `PUT` | `/api/documents/{id}/feedback` | Record verdicts. Body: `{items: [{requirement_id, verdict, layer, matched_requirement, match_source?, deviation_id?, comments?, similarity?}], author?}`, 1-500 items. `verdict` is `correct`, `incorrect` or `cleared` (withdraw). All or nothing: a requirement that is not part of the document is a `404` and nothing is saved. Returns the verdicts as now recorded. *built* |
+| `PUT` | `/api/documents/{id}/feedback` | Record verdicts. Body: `{items: [{requirement_id, verdict, layer, matched_requirement, match_source?, deviation_id?, comments?, similarity?}]}`, 1-500 items. `verdict` is `correct`, `incorrect` or `cleared` (withdraw). All or nothing: a requirement that is not part of the document is a `404` and nothing is saved. Returns the verdicts as now recorded. *built* |
 | `GET` | `/api/feedback/summary` | `{total, correct, incorrect, base_threshold, threshold_in_use, learned_threshold}`. `learned_threshold` is null until there is enough evidence (see below). *built* |
 
 Verdicts live in the job queue database (`urs_jobs.match_feedback`), append-only: changing your

@@ -27,6 +27,7 @@ from procrastinate.testing import InMemoryConnector
 from starlette.websockets import WebSocketDisconnect
 
 import config
+from api.auth import COOKIE
 from api.main import create_app
 from test_ingest import make_docx
 from test_jobs import FakeRepository, make_services, run_match_worker, run_worker
@@ -36,14 +37,26 @@ from utils.job_store import InMemoryJobStore
 config.ALLOWED_HOSTS = ("testserver",)          # the name the test client sends
 
 
+def sign_in(client, name="Asha"):
+    """Make the client this person from here on, with an account but without the slow password."""
+    accounts = client.app.state.services.accounts
+    email = f"{name.lower()}@{accounts.domain}"
+    known = accounts.store.find(email)
+    user = known.user if known else accounts.store.add(email, name, "no password")
+    client.cookies.clear()
+    client.cookies.set(COOKIE, accounts.open_session(user))
+
+
 @contextmanager
-def client_for(services=None):
-    """A test client wired to an in-memory queue and fake services."""
+def client_for(services=None, signed_in=True):
+    """A test client wired to an in-memory queue and fake services, signed in as Asha."""
     services = services or make_services()
     previous = jobs.set_services(services)           # what the worker will use
     try:
         with jobs.app.replace_connector(InMemoryConnector()):
             with TestClient(create_app(services, serve_frontend=False)) as client:
+                if signed_in:
+                    sign_in(client)
                 yield client, services
     finally:
         jobs.set_services(previous)
@@ -512,6 +525,7 @@ def test_the_file_is_removed_if_the_job_cannot_be_queued():
         try:
             with jobs.app.replace_connector(InMemoryConnector()):
                 with TestClient(create_app(services, serve_frontend=False), raise_server_exceptions=False) as client:
+                    sign_in(client)
                     response = post_upload(client, "a.docx", docx_bytes())
         finally:
             jobs.set_services(previous)
@@ -605,6 +619,25 @@ def test_the_download_is_the_customers_file_with_the_response_in_it():
     assert comments == [("Om", "Complied.")]
 
 
+def test_the_preview_reads_the_word_file_once_until_a_response_changes():
+    from utils import docx_responses
+    reads = []
+    original = docx_responses.preview
+    docx_responses.preview = lambda *args: reads.append(1) or original(*args)
+    try:
+        with client_for() as (client, services):
+            keep_a_word_file(services)
+            first = client.get("/api/documents/7/word-export").json()
+            assert client.get("/api/documents/7/word-export").json() == first and len(reads) == 1
+            client.get("/api/documents/7/word-export?style=comments")
+            assert len(reads) == 2                                # another style is another answer
+            services.responses.save(7, 8, "In the technical area.", "Om", 0)
+            assert client.get("/api/documents/7/word-export").json()['responses'] == 2
+            assert len(reads) == 3
+    finally:
+        docx_responses.preview = original
+
+
 def test_a_kept_file_that_has_gone_missing_is_not_a_server_error():
     with client_for() as (client, services):
         keep_a_word_file(services)
@@ -632,6 +665,7 @@ def frontend_client(build=True):
         try:
             with jobs.app.replace_connector(InMemoryConnector()):
                 with TestClient(create_app(services, frontend_dir=root)) as client:
+                    sign_in(client)
                     yield client, root
         finally:
             jobs.set_services(previous)
@@ -786,7 +820,8 @@ def verdict_item(requirement_id=9, verdict="incorrect", matched="old wording", l
 
 
 def put_feedback(client, items, author="Asha", document_id=7):
-    return client.put(f"/api/documents/{document_id}/feedback", json={"items": items, "author": author})
+    sign_in(client, author)
+    return client.put(f"/api/documents/{document_id}/feedback", json={"items": items})
 
 
 def test_a_verdict_is_saved_and_listed_for_its_document():
@@ -826,10 +861,10 @@ def test_unknown_documents_and_bad_verdicts_are_refused():
         assert put_feedback(client, [verdict_item(similarity=1.5)]).status_code == 422
 
 
-def test_the_author_is_tidied_like_a_responses_author():
+def test_a_verdict_carries_the_signed_in_name_whatever_the_request_claims():
     with client_for() as (client, services):
-        put_feedback(client, [verdict_item()], author="  Asha\t  K  ")
-        assert services.feedback._rows[0]['author'] == "Asha K"
+        client.put("/api/documents/7/feedback", json={"items": [verdict_item()], "author": "Ben"})
+        assert services.feedback._rows[0]['author'] == "Asha"
 
 
 def test_the_stored_row_keeps_what_was_judged_and_the_requirement_s_vector():
