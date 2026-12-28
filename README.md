@@ -295,6 +295,13 @@ python standalone_holistic_extraction_ocr.py "data/samples/G_URS Tablet Coating 
 python standalone_holistic_extraction_ocr.py "data/samples/G_URS Tablet Coating Machine 1.pdf" --comments "Initial analysis"
 ```
 
+## Handing it over to another computer
+
+`python scripts/export_handover.py` packs the committed code, both databases, the kept Word files and an
+installer into one zip in `handover/` (gitignored, because it holds customer data). Passwords, keys and
+accounts are left out. The person who receives it follows [docs/HANDOVER.md](docs/HANDOVER.md), which is
+in the zip as `START_HERE.md`.
+
 ## Configuration
 
 Everything is read from `.env` and defaults to the values in

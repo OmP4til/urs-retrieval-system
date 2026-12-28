@@ -88,3 +88,6 @@ node_modules/
 frontend/coverage/
 # ...but this is source, not a Python virtualenv's lib/ (which the pattern above targets).
 !frontend/src/lib/
+
+# Output of scripts/export_handover.py: customer data, never to be committed
+handover/
