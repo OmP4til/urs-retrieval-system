@@ -12,7 +12,6 @@ export const queryKeys = {
     ['documents', documentId, 'requirements', { onlyCommented }] as const,
   responses: (documentId: number) => ['documents', documentId, 'responses'] as const,
   feedback: (documentId: number) => ['documents', documentId, 'feedback'] as const,
-  feedbackSummary: ['feedback-summary'] as const,
   wordExport: (documentId: number, style: string) =>
     ['documents', documentId, 'word-export', style] as const,
   responseHistory: (documentId: number, requirementId: number) =>

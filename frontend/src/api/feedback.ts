@@ -1,5 +1,5 @@
 import { request } from './client'
-import type { FeedbackItem, FeedbackSummary, FeedbackVerdict } from './types'
+import type { FeedbackItem, FeedbackVerdict } from './types'
 
 /** The reviewers' current verdicts on a document's matches. */
 export function listFeedback(documentId: number): Promise<FeedbackVerdict[]> {
@@ -24,9 +24,4 @@ export function saveFeedback({
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ items }),
   })
-}
-
-/** How much reviewers have taught it, and the accept threshold now in use. */
-export function getFeedbackSummary(): Promise<FeedbackSummary> {
-  return request<FeedbackSummary>('/feedback/summary')
 }

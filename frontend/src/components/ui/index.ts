@@ -1,4 +1,6 @@
-export { Button, ButtonAnchor, ButtonLink } from './Button'
+export { Button } from './Button'
+export { ButtonAnchor } from './ButtonAnchor'
+export { ButtonLink } from './ButtonLink'
 export { Card } from './Card'
 export { Dialog } from './Dialog'
 export { EmptyState } from './EmptyState'

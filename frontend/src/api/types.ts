@@ -279,17 +279,6 @@ export interface FeedbackItem {
   similarity?: number
 }
 
-/** What reviewers have taught the system so far. */
-export interface FeedbackSummary {
-  total: number
-  correct: number
-  incorrect: number
-  base_threshold: number
-  /** The historical accept threshold matching uses now. */
-  threshold_in_use: number
-  learned_threshold: { value: number; labels: number; correct: number; incorrect: number } | null
-}
-
 /** What the live socket sends. `resync` means events may have been missed: refetch. */
 export type LiveEvent =
   { type: 'response_saved'; document_id: number; response: ReviewerResponse } | { type: 'resync' }

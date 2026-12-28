@@ -18,16 +18,29 @@ from typing import Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
 from api import auth
 from api.events import LiveHub, listen_for_saves, saved_event
-from api.routes import router
+from api.routes import DOCX_TYPE, router
 from api.security import SecurityMiddleware
 from utils import jobs
 from utils.accounts import AccountError
 from utils.responses import NOTIFY_CHANNEL
 
 logger = logging.getLogger(__name__)
+
+
+class HashedFiles(StaticFiles):
+    """
+    The build's bundles. Each name contains a hash of its content, so a browser may keep
+    one for good: a new build uses new names, and index.html (never cached) points at them.
+    """
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
 
 
 def mount_frontend(application: FastAPI, directory: Path) -> bool:
@@ -44,7 +57,7 @@ def mount_frontend(application: FastAPI, directory: Path) -> bool:
         return False
 
     if (root / "assets").is_dir():
-        application.mount("/assets", StaticFiles(directory=root / "assets"), name="assets")
+        application.mount("/assets", HashedFiles(directory=root / "assets"), name="assets")
 
     @application.get("/{path:path}", include_in_schema=False)
     async def single_page_app(path: str):
@@ -108,7 +121,11 @@ def create_app(services: Optional[jobs.Services] = None,
     application.state.queue = queue
     application.add_exception_handler(AccountError, auth.refuse)
     from config import ALLOWED_HOSTS
-    # The last one added sees a request first: where it comes from, then who is asking.
+    # The last one added sees a request first: where it comes from, then who is asking. Answers are
+    # compressed on the way out, except live progress (text/event-stream, which must not be held
+    # back) and files that are compressed already, which includes Word's.
+    application.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6,
+                               exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, DOCX_TYPE))
     application.add_middleware(auth.AuthMiddleware, accounts=services.accounts)
     application.add_middleware(SecurityMiddleware, allowed_hosts=ALLOWED_HOSTS)
     application.include_router(auth.router)

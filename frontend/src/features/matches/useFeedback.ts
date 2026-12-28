@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 
 import {
@@ -8,6 +8,7 @@ import {
   type FeedbackItem,
   type FeedbackVerdict,
   type MatchRow,
+  type SaveFeedbackOptions,
   type VerdictKind,
 } from '@/api'
 
@@ -61,6 +62,12 @@ function toItem(row: JudgeableRow, verdict: VerdictKind | 'cleared'): FeedbackIt
   }
 }
 
+/** Verdicts shown at once while the server is still storing them. */
+interface PendingMark {
+  rows: readonly JudgeableRow[]
+  verdict: VerdictKind | 'cleared'
+}
+
 export interface Feedback {
   /** The reviewers' current verdict on this row's match, if anyone has given one. */
   get: (row: MatchRow) => VerdictKind | undefined
@@ -78,11 +85,24 @@ export interface Feedback {
  * Reviewers' verdicts on a document's matches. A verdict is remembered by the server and used the
  * next time anything is matched; this hook only records it and shows what has been recorded.
  * `documentId` null means results with nothing stored to judge against.
+ *
+ * The query cache holds only what the server has stored. Verdicts still being saved are laid over
+ * it, so when one fails, taking it away leaves every other verdict as it was.
  */
 export function useFeedback(documentId: number | null): Feedback {
   const queryClient = useQueryClient()
   const [savedCount, setSavedCount] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState<readonly PendingMark[]>([])
+
+  // One at a time, in the order they were given: the server keeps the newest verdict it receives,
+  // so two quick changes to the same match must not overtake each other.
+  const { mutateAsync: save } = useMutation({
+    mutationFn: (options: SaveFeedbackOptions) => saveFeedback(options),
+    scope: { id: `feedback-${documentId ?? 'none'}` },
+    // Try even if the browser believes it is offline, so a failure is reported, not left waiting.
+    networkMode: 'always',
+  })
 
   const query = useQuery({
     queryKey: queryKeys.feedback(documentId ?? -1),
@@ -91,11 +111,13 @@ export function useFeedback(documentId: number | null): Feedback {
     staleTime: Infinity,
   })
 
-  const byPair = useMemo(
-    () =>
-      new Map((query.data ?? []).map((v) => [keyOf(v.requirement_id, v.matched_requirement), v])),
-    [query.data],
-  )
+  const byPair = useMemo(() => {
+    const shown = pending.reduce<readonly FeedbackVerdict[]>(
+      (list, { rows, verdict }) => applyVerdicts(list, rows, verdict),
+      query.data ?? [],
+    )
+    return new Map(shown.map((v) => [keyOf(v.requirement_id, v.matched_requirement), v]))
+  }, [query.data, pending])
 
   const get = useCallback(
     (row: MatchRow) =>
@@ -109,22 +131,22 @@ export function useFeedback(documentId: number | null): Feedback {
     async (rows: readonly MatchRow[], verdict: VerdictKind | 'cleared') => {
       const targets = rows.filter(isJudgeable)
       if (documentId === null || targets.length === 0) return
-      const key = queryKeys.feedback(documentId)
-      const before = queryClient.getQueryData<FeedbackVerdict[]>(key) ?? []
+      const mine: PendingMark = { rows: targets, verdict }
       setError(null)
-      queryClient.setQueryData<FeedbackVerdict[]>(key, applyVerdicts(before, targets, verdict))
+      setPending((marks) => [...marks, mine])
       try {
-        await saveFeedback({
-          documentId,
-          items: targets.map((row) => toItem(row, verdict)),
-        })
+        await save({ documentId, items: targets.map((row) => toItem(row, verdict)) })
+        queryClient.setQueryData<FeedbackVerdict[]>(queryKeys.feedback(documentId), (saved) =>
+          applyVerdicts(saved ?? [], targets, verdict),
+        )
         setSavedCount((count) => count + targets.length)
       } catch (failure) {
-        queryClient.setQueryData<FeedbackVerdict[]>(key, before)
         setError(failure instanceof Error ? failure.message : 'The verdict could not be saved.')
+      } finally {
+        setPending((marks) => marks.filter((mark) => mark !== mine))
       }
     },
-    [documentId, queryClient],
+    [documentId, queryClient, save],
   )
 
   return {

@@ -1,3 +1,5 @@
+import { memo } from 'react'
+
 import type { Requirement } from '@/api'
 import { pluralize, truncate } from '@/lib/format'
 
@@ -5,8 +7,15 @@ import styles from './RequirementItem.module.css'
 
 const SUMMARY_LENGTH = 140
 
-/** One requirement. Collapsed it is a line; opened it shows the full text and every comment. */
-export function RequirementItem({ requirement }: { requirement: Requirement }) {
+/**
+ * One requirement. Collapsed it is a line; opened it shows the full text and every comment.
+ * Memoised so "Show more" draws only the rows it adds.
+ */
+export const RequirementItem = memo(function RequirementItem({
+  requirement,
+}: {
+  requirement: Requirement
+}) {
   const { comments } = requirement
   return (
     <details className={styles.item}>
@@ -41,4 +50,4 @@ export function RequirementItem({ requirement }: { requirement: Requirement }) {
       </div>
     </details>
   )
-}
+})

@@ -338,6 +338,7 @@ def test_event_stream_ends_with_done_for_a_finished_job():
         run_match_worker()
         with client.stream("GET", f"/api/jobs/{job_id}/events") as response:
             assert response.headers['content-type'].startswith("text/event-stream")
+            assert 'content-encoding' not in response.headers    # compressing would hold it back
             events = parse_sse("".join(response.iter_text()))
 
     names = [name for name, _ in events]
@@ -615,6 +616,7 @@ def test_the_download_is_the_customers_file_with_the_response_in_it():
     assert response.headers['content-type'].startswith('application/vnd.openxmlformats')
     assert 'Doc - with responses.docx' in response.headers['content-disposition']
     assert response.headers['cache-control'] == 'no-store'
+    assert 'content-encoding' not in response.headers        # a Word file is a zip already
     comments = [(c.author, c.text) for c in Document(io.BytesIO(response.content)).comments]
     assert comments == [("Om", "Complied.")]
 
@@ -689,6 +691,32 @@ def test_bundles_and_other_real_files_are_served_as_themselves():
     with frontend_client() as (client, _):
         assert client.get("/assets/app-abc123.js").text == "console.log('bundle')"
         assert client.get("/glatt-logo.png").content == b"\x89PNG fake"
+
+
+def test_browsers_may_keep_the_hashed_bundles_but_not_a_missing_one():
+    with frontend_client() as (client, _):
+        bundle = client.get("/assets/app-abc123.js")
+        unchanged = client.get("/assets/app-abc123.js",
+                               headers={"If-None-Match": bundle.headers["etag"]})
+        missing = client.get("/assets/app-old.js")
+        logo = client.get("/glatt-logo.png")
+    assert bundle.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert unchanged.status_code == 304 and "immutable" in unchanged.headers["cache-control"]
+    assert missing.status_code == 404 and "cache-control" not in missing.headers
+    assert "cache-control" not in logo.headers             # its name does not change with its content
+
+
+def test_large_answers_are_compressed_and_still_carry_the_safety_headers():
+    script = "console.log('bundle');" * 500
+    with frontend_client() as (client, root):
+        (root / "assets" / "big-abc123.js").write_text(script)
+        packed = client.get("/assets/big-abc123.js", headers={"Accept-Encoding": "gzip"})
+        plain = client.get("/assets/big-abc123.js", headers={"Accept-Encoding": "identity"})
+        small = client.get("/api/health", headers={"Accept-Encoding": "gzip"})
+    assert packed.headers["content-encoding"] == "gzip" and packed.text == script
+    assert packed.headers["x-content-type-options"] == "nosniff"
+    assert "content-encoding" not in plain.headers and plain.text == script
+    assert "content-encoding" not in small.headers
 
 
 def test_the_api_still_answers_json_and_an_unknown_api_path_is_a_json_404():
