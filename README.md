@@ -17,7 +17,8 @@ pipeline.
 |---|---|
 | `.docx` | **Docling** (default), falling back to python-docx |
 | `.doc` | Word (COM) converts it to `.docx`, then as above - **needs Microsoft Word on Windows** |
-| `.pdf`, images | **Baidu Unlimited-OCR**, a local vision-language model |
+| `.pdf` that contains its text (saved or printed from Word) | Read directly with PyMuPDF, highlighted comments included, in seconds |
+| scanned `.pdf`, images | **Baidu Unlimited-OCR**, a local vision-language model |
 
 The upload page accepts only the types above. Excel files are refused with a message:
 `UnlimitedOCRProcessor.parse_document` does not read them on this branch.
@@ -196,7 +197,7 @@ python run_api.py                    # http://127.0.0.1:8000
 python run_worker.py ingest          # reads uploaded .docx and .doc files
 python run_worker.py match           # matches stored documents against the history
 python run_worker.py maintenance     # requeues jobs whose worker crashed (always run this)
-python run_worker.py ocr             # reads uploaded PDFs with the OCR model (slow; only if needed)
+python run_worker.py ocr             # reads uploaded PDFs; scans need the OCR model, which is slow
 ```
 
 Each worker process holds one embedding model (about 1.3 GB), shared by everything in

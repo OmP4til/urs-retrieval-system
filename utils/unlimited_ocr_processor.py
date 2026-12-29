@@ -588,19 +588,25 @@ class UnlimitedOCRProcessor:
     def extract_comments_and_responses(self,
                                        full_document_text: str,
                                        document_name: str = "Document",
-                                       file_bytes: Optional[bytes] = None) -> List[Dict[str, Any]]:
+                                       file_bytes: Optional[bytes] = None,
+                                       comments: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+                                       ) -> List[Dict[str, Any]]:
         """
         Extract commented requirements and their comments/responses.
 
         Comments come straight from the DOCX comment parts - that is exact
-        structural data, so no model is involved and nothing is guessed.
+        structural data, so no model is involved and nothing is guessed. For a
+        PDF the caller passes them in ``comments`` (see ``utils.pdf_text``).
         """
-        if not file_bytes or not document_name.lower().endswith(('.docx', '.doc')):
+        if comments:
+            structured = comments
+        elif file_bytes and document_name.lower().endswith(('.docx', '.doc')):
+            structured = _load_docx_comments(file_bytes)
+        else:
             logger.warning("Comment extraction needs DOCX file bytes; got %s - returning no comments",
                            document_name)
             return []
 
-        structured = _load_docx_comments(file_bytes)
         if not structured:
             logger.info("No comments found in %s", document_name)
             return []
@@ -633,9 +639,12 @@ class UnlimitedOCRProcessor:
     def extract_requirements_with_comments_holistically(self,
                                                         full_document_text: str,
                                                         document_name: str = "Document",
-                                                        file_bytes: Optional[bytes] = None) -> Dict[str, Any]:
+                                                        file_bytes: Optional[bytes] = None,
+                                                        comments: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+                                                        ) -> Dict[str, Any]:
         """
-        Extract requirements and pair them with their DOCX comments.
+        Extract requirements and pair them with their DOCX comments, or with ``comments``
+        already read from a PDF (see ``utils.pdf_text``).
 
         Returns {'requirements', 'requirement_comment_pairs', 'total_comments'}.
         """
@@ -643,8 +652,8 @@ class UnlimitedOCRProcessor:
 
         pairs = [{'requirement': req, 'comments': []} for req in requirements]
 
-        structured = {}
-        if file_bytes and document_name.lower().endswith(('.docx', '.doc')):
+        structured = comments or {}
+        if not structured and file_bytes and document_name.lower().endswith(('.docx', '.doc')):
             structured = _load_docx_comments(file_bytes)
             logger.info("Found %d commented text segments in DOCX", len(structured))
 
@@ -882,6 +891,10 @@ class RequirementStructurer:
     BULLET_RE = re.compile(r'^\s*(?:[-*+•·]|\(?[a-z0-9]{1,3}[.)])\s+')
     # Row-number cell, e.g. "14" or "3."
     INDEX_CELL_RE = re.compile(r'^\d{1,3}[.)]?$')
+    # A row that opens with its own requirement number, e.g. "URS-DE-1.13 | ..." or "UR_FR-79 | ...",
+    # perhaps after a row number. The customer numbered it, so it is a requirement whatever its words.
+    NUMBERED_ROW_RE = re.compile(
+        r'^\|?\s*(?:\d{1,3}[.)]?\s*\|\s*)?[A-Z]{2,6}[-_][A-Z]{1,5}[-_ ]?\d+(?:\.\d+)*\s*\|')
     # Status/tick columns that carry no requirement text of their own.
     STATUS_CELL_RE = re.compile(
         r'^(?:yes|no|y|n|required|not\s+required|mandatory|optional|applicable|'
@@ -902,6 +915,8 @@ class RequirementStructurer:
 
         for statement, scoring_text, section in candidates:
             priority, confidence = self._score(scoring_text)
+            if priority is None and self.NUMBERED_ROW_RE.match(scoring_text):
+                priority, confidence = 'medium', 0.7
             if priority is None:
                 continue
 

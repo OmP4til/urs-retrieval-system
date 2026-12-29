@@ -35,22 +35,23 @@ class IngestError(Exception):
     """The document could not be turned into requirements. The message is user-facing."""
 
 
-def read_document(path: Path, processor) -> Tuple[str, Optional[bytes]]:
+def read_document(path: Path, processor) -> Tuple[str, Optional[bytes], Dict[str, list]]:
     """
     Read a document into text, and keep the DOCX bytes comments are read from.
 
     Word documents have a native text layer and are read directly. A legacy
     ``.doc`` is converted to ``.docx`` first (comments survive the trip). A PDF
-    goes through the OCR model, which is the slow path.
+    that contains its text is read directly too, with its comments; a scan goes
+    through the OCR model, which is the slow path.
 
-    Returns ``(text, docx_bytes)``; ``docx_bytes`` is None for a PDF, which has no
-    DOCX comment parts.
+    Returns ``(text, docx_bytes, pdf_comments)``; ``docx_bytes`` is None for a PDF,
+    and ``pdf_comments`` is empty for anything else.
     """
     ext = path.suffix.lower()
 
     if ext == '.docx':
         from utils.extractors import extract_text_from_docx
-        return extract_text_from_docx(str(path)), path.read_bytes()
+        return extract_text_from_docx(str(path)), path.read_bytes(), {}
 
     if ext == '.doc':
         from utils.extractors import extract_text_from_docx
@@ -60,12 +61,16 @@ def read_document(path: Path, processor) -> Tuple[str, Optional[bytes]]:
         except RuntimeError as exc:
             raise IngestError(f"Could not read the legacy .doc file: {exc}") from exc
         try:
-            return extract_text_from_docx(str(converted)), converted.read_bytes()
+            return extract_text_from_docx(str(converted)), converted.read_bytes(), {}
         finally:
             shutil.rmtree(converted.parent, ignore_errors=True)
 
     if ext == '.pdf':
-        return processor.parse_document(str(path)), None
+        from utils.pdf_text import read_pdf
+        content = read_pdf(path)
+        if content is not None:
+            return content.text, None, content.comments
+        return processor.parse_document(str(path)), None, {}
 
     raise IngestError(f"Unsupported file type: {ext}")
 
@@ -92,7 +97,7 @@ def ingest_document(path: Path, document_name: str, mode: str, processor, vector
         document_name: the name the document is stored (and later matched) under.
         mode: ``match`` and ``store`` save the requirements; ``comments`` only
             reads the reviewers' comments and saves nothing.
-        processor: an ``UnlimitedOCRProcessor`` (its weights load only for PDFs).
+        processor: an ``UnlimitedOCRProcessor`` (its weights load only for scanned PDFs).
         vectorstore: a ``PostgresVectorStoreGemini``; only used by the saving modes.
         progress: optional ``progress(stage, done, total)``.
 
@@ -107,7 +112,7 @@ def ingest_document(path: Path, document_name: str, mode: str, processor, vector
             progress(stage, done, total)
 
     report("parsing")
-    text, docx_bytes = read_document(path, processor)
+    text, docx_bytes, pdf_comments = read_document(path, processor)
     if not text or len(text.strip()) < MIN_TEXT_CHARS:
         raise IngestError(
             "Could not extract meaningful text from the document "
@@ -118,7 +123,8 @@ def ingest_document(path: Path, document_name: str, mode: str, processor, vector
     if mode == MODE_COMMENTS:
         report("comments")
         items = processor.extract_comments_and_responses(
-            full_document_text=text, document_name=document_name, file_bytes=docx_bytes)
+            full_document_text=text, document_name=document_name, file_bytes=docx_bytes,
+            comments=pdf_comments)
         authors = sorted({c.get('author', 'Unknown')
                           for item in items for c in item.get('comments', [])
                           if isinstance(c, dict)})
@@ -133,7 +139,8 @@ def ingest_document(path: Path, document_name: str, mode: str, processor, vector
 
     report("structuring")
     extraction = processor.extract_requirements_with_comments_holistically(
-        full_document_text=text, document_name=document_name, file_bytes=docx_bytes)
+        full_document_text=text, document_name=document_name, file_bytes=docx_bytes,
+        comments=pdf_comments)
     requirements = extraction.get('requirements', [])
     pairs = extraction.get('requirement_comment_pairs', [])
     if not requirements:

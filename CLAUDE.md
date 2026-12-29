@@ -119,6 +119,12 @@ separate processes. They share code through `utils/` and nothing else.
   processor first for a PDF, and `UnlimitedOCRProcessor.load` refuses, with a readable
   error, when less than `UNLIMITED_OCR_MIN_FREE_GB` is free. Tests in `tests/test_jobs.py`
   and `tests/test_ocr_processor.py` pin both.
+- **A PDF that contains its text never goes to the OCR model.** `utils/pdf_text.py` (PyMuPDF only) reads
+  the text, the table rows and the highlighted comments exactly, in seconds and without the 7 GB.
+  `needs_ocr` decides, for `process_document` and `read_document` alike: one scanned page, unreadable
+  fonts or a file that will not open sends the whole PDF to the OCR model, so nothing is lost silently.
+  A comment goes to the words it marks or the row they stand in, never to similar wording.
+  `tests/test_pdf_text.py` pins the rules.
 - **Never embed what is already stored.** Embedding is nearly all of the time (about 15 texts a
   second on CPU). A stored document's vectors are in the table, so `match_document` reads them
   (`get_embeddings`) and passes them to `match_requirements(embeddings=...)`, which searches the
