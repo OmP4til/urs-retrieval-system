@@ -286,6 +286,13 @@ def test_word_opens_an_upload_with_its_macros_switched_off():
     assert script.index("AutomationSecurity=3") < script.index("Documents.Open")
 
 
+def test_word_is_not_left_asking_about_personal_information_when_it_saves():
+    script = _script_sent_to_word("plain")
+    # A real upload had this setting on: Word showed a warning nobody could see and waited for ever.
+    assert "$d.RemovePersonalInformation=$false" in script
+    assert script.index("Documents.Open") < script.index("RemovePersonalInformation=$false") < script.index("SaveAs2")
+
+
 def test_a_quote_in_the_path_cannot_end_the_powershell_string():
     script = _script_sent_to_word("O'Brien'); Write-Output 'x")
     # Every quote in the path is doubled, so it stays inside the string.

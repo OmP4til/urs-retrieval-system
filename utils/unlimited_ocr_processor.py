@@ -158,12 +158,16 @@ def convert_doc_to_docx(src_path: str, out_dir: Optional[str] = None) -> str:
     # wdFormatDocumentDefault = 16 (.docx). Open read-only so the source is untouched.
     # AutomationSecurity 3 (msoAutomationSecurityForceDisable): a file opened through COM runs
     # its macros by default, and this one came from an upload.
+    # RemovePersonalInformation off: a file saved with it on makes Word ask "Be careful! Parts of
+    # your document may include personal information" before saving, even with DisplayAlerts=0, and
+    # nobody can answer a hidden Word. It would also strip the reviewers' names from the comments.
     script = (
         "$ErrorActionPreference='Stop';"
         "$w=New-Object -ComObject Word.Application;"
         "$w.Visible=$false;$w.DisplayAlerts=0;$w.AutomationSecurity=3;"
         "try{"
         f"$d=$w.Documents.Open({_powershell_quote(src)},$false,$true);"
+        "$d.RemovePersonalInformation=$false;"
         f"$d.SaveAs2({_powershell_quote(dst)},16);"
         "$d.Close($false);"
         "Write-Output 'OK'"
