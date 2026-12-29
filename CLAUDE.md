@@ -125,6 +125,14 @@ separate processes. They share code through `utils/` and nothing else.
   fonts or a file that will not open sends the whole PDF to the OCR model, so nothing is lost silently.
   A comment goes to the words it marks or the row they stand in, never to similar wording.
   `tests/test_pdf_text.py` pins the rules.
+- **A Glatt deviation list is read by its columns** (`utils/deviation_list.py`, python-docx and lxml only).
+  A Word file that is mostly a table with a filled-in Glatt answer column becomes one requirement per
+  row, with that answer as its comment, stored and matched like any other document. Only the wording
+  and the answer are read: internal comments and the sales strategy page must never be stored. A list
+  that gives only clause numbers is refused with the reason. The customer it names is only suggested
+  (`POST /api/documents/customer`); a person confirms it on the upload form. A document is known by its
+  file name, so a name stored for another customer is refused (409). `tests/test_deviation_list.py`
+  pins the rules.
 - **Never embed what is already stored.** Embedding is nearly all of the time (about 15 texts a
   second on CPU). A stored document's vectors are in the table, so `match_document` reads them
   (`get_embeddings`) and passes them to `match_requirements(embeddings=...)`, which searches the

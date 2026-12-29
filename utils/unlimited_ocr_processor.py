@@ -926,24 +926,36 @@ class RequirementStructurer:
                 continue
             seen.add(key)
 
-            category, subcategory = self._categorise(statement, section)
-            requirements.append({
-                'id': 'UOCR_REQ_{:03d}'.format(len(requirements) + 1),
-                'text': statement,
-                'category': category,
-                'subcategory': subcategory,
-                'confidence': confidence,
-                'source_context': section or document_name,
-                'priority': priority,
-                'technical_parameters': self._parameters(statement),
-                'dependencies': [],
-                'compliance_standards': self._standards(statement),
-                'notes': '',
-                'extraction_method': 'unlimited_ocr_holistic',
-            })
+            requirements.append(self._describe(
+                statement, section, section or document_name, priority, confidence,
+                len(requirements) + 1))
 
         self._link_dependencies(requirements)
         return requirements
+
+    def requirement(self, statement: str, context: str, number: int) -> Dict[str, Any]:
+        """A statement already known to be a requirement, described the way ``structure`` does."""
+        priority, confidence = self._score(statement)
+        return self._describe(statement, context, context, priority or 'medium',
+                              confidence or 0.7, number)
+
+    def _describe(self, statement: str, section: str, context: str, priority: str,
+                  confidence: float, number: int) -> Dict[str, Any]:
+        category, subcategory = self._categorise(statement, section)
+        return {
+            'id': 'UOCR_REQ_{:03d}'.format(number),
+            'text': statement,
+            'category': category,
+            'subcategory': subcategory,
+            'confidence': confidence,
+            'source_context': context,
+            'priority': priority,
+            'technical_parameters': self._parameters(statement),
+            'dependencies': [],
+            'compliance_standards': self._standards(statement),
+            'notes': '',
+            'extraction_method': 'unlimited_ocr_holistic',
+        }
 
     # -- candidate collection ------------------------------------------ #
     def _collect_candidates(self, text: str) -> List[Tuple[str, str]]:

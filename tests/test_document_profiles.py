@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from utils.document_profiles import (InMemoryDocumentProfileStore, clean_customer, customer_key,
-                                     customer_names, preference_for)
+                                     customer_names, name_on_file, preference_for)
 
 
 def profiles(**by_name):
@@ -47,6 +47,15 @@ def test_leaving_a_part_out_keeps_it():
 def test_customers_are_listed_once_in_alphabetical_order():
     found = profiles(a=('zydus', []), b=('Cipla', []), c=(None, ['Coater']))
     assert customer_names(found) == ['Cipla', 'zydus']
+
+
+def test_a_name_read_from_a_file_becomes_the_one_on_file():
+    names = ['ALPHA PHARMACEUTICALS LIMITED', 'Beta', 'Gamma North', 'Gamma South']
+    assert name_on_file('Alpha', names) == 'ALPHA PHARMACEUTICALS LIMITED'
+    assert name_on_file('BETA', names) == 'Beta'
+    assert name_on_file('Gamma', names) == 'Gamma'          # two could be meant: do not choose
+    assert name_on_file('Alp', names) == 'Alp'              # whole words only
+    assert name_on_file('  ', names) is None
 
 
 def test_preference_separates_the_same_customer_from_the_same_machine():

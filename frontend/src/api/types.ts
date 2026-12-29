@@ -42,6 +42,11 @@ export interface ProfileOptions {
   machine_types: string[]
 }
 
+/** The customer a file says it is for; null when it does not say. */
+export interface CustomerSuggestion {
+  customer: string | null
+}
+
 export interface RequirementComment {
   text: string
   author: string
@@ -182,6 +187,8 @@ export interface IngestResult {
   total_comments: number
   by_category: Record<string, number>
   by_priority: Record<string, number>
+  /** Answers in a deviation list left out because they name their requirement only by number. */
+  answers_without_wording?: number
   /** Present in `match` mode: follow this job for the three tables. */
   match_job_id?: number
 }

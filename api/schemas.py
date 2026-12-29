@@ -54,6 +54,11 @@ class ProfileOptions(BaseModel):
     machine_types: List[str]
 
 
+class CustomerSuggestion(BaseModel):
+    """The customer a file says it is for; null when it does not say."""
+    customer: Optional[str] = None
+
+
 class ProfileBody(BaseModel):
     customer: Optional[str] = Field(default=None, max_length=MAX_CUSTOMER_CHARS)
     machine_types: List[str] = Field(default_factory=list, max_length=50)

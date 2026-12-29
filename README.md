@@ -16,6 +16,7 @@ pipeline.
 | Input | Parser |
 |---|---|
 | `.docx` | **Docling** (default), falling back to python-docx |
+| `.docx` deviation list (a table with a "Comment Glatt" column) | Row by row: each requirement with its Glatt answer; internal comments are never read |
 | `.doc` | Word (COM) converts it to `.docx`, then as above - **needs Microsoft Word on Windows** |
 | `.pdf` that contains its text (saved or printed from Word) | Read directly with PyMuPDF, highlighted comments included, in seconds |
 | scanned `.pdf`, images | **Baidu Unlimited-OCR**, a local vision-language model |

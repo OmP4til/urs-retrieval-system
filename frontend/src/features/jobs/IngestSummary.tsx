@@ -1,5 +1,5 @@
 import type { IngestResult } from '@/api'
-import { ButtonLink, Card, Metric } from '@/components/ui'
+import { ButtonLink, Card, Metric, Notice } from '@/components/ui'
 
 import styles from './IngestSummary.module.css'
 
@@ -23,6 +23,7 @@ function Breakdown({ title, counts }: { title: string; counts: Record<string, nu
 /** What reading an uploaded document produced. */
 export function IngestSummary({ result }: { result: IngestResult }) {
   const documentId = result.document.id
+  const leftOut = result.answers_without_wording ?? 0
   return (
     <Card title="Document read">
       <div className={styles.metrics}>
@@ -39,6 +40,15 @@ export function IngestSummary({ result }: { result: IngestResult }) {
           hint={`${result.total_comments.toLocaleString('en-US')} comments in total`}
         />
       </div>
+
+      {leftOut > 0 ? (
+        <Notice tone="warning">
+          <p>
+            {leftOut === 1 ? '1 answer was' : `${leftOut} answers were`} left out: the list gives
+            only a clause number, not the wording of the requirement.
+          </p>
+        </Notice>
+      ) : null}
 
       <div className={styles.breakdowns}>
         <Breakdown title="By priority" counts={result.by_priority} />

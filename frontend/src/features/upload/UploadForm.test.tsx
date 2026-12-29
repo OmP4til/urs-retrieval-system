@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
@@ -180,5 +180,59 @@ describe('UploadForm', () => {
     await user.click(screen.getByRole('button', { name: 'Upload and process' }))
     const [submission] = onSubmit.mock.calls[0] as [UploadSubmission]
     expect(submission.customer).toBe('')
+  })
+
+  describe('when the file names its customer', () => {
+    const remove = (user: ReturnType<typeof userEvent.setup>) =>
+      user.click(screen.getByRole('button', { name: 'Remove file' }))
+
+    it('fills the name in and asks for it to be checked', async () => {
+      const findCustomer = vi.fn().mockResolvedValue('Zydus')
+      const { onSubmit, user, fileInput } = setup({ findCustomer })
+      await user.upload(fileInput(), docx())
+
+      expect(await screen.findByDisplayValue('Zydus')).toBe(customerBox())
+      expect(screen.getByText(/Read from the document, please check it/)).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Upload and process' }))
+      const [submission] = onSubmit.mock.calls[0] as [UploadSubmission]
+      expect(submission.customer).toBe('Zydus')
+    })
+
+    it('never replaces a name somebody typed', async () => {
+      const { user, fileInput } = setup({ findCustomer: vi.fn().mockResolvedValue('Zydus') })
+      await user.type(customerBox(), 'Cipla')
+      await user.upload(fileInput(), docx())
+      expect(customerBox()).toHaveValue('Cipla')
+      expect(screen.queryByText(/Read from the document/)).toBeNull()
+    })
+
+    it('forgets the name with the file it was read from', async () => {
+      const { user, fileInput } = setup({ findCustomer: vi.fn().mockResolvedValue('Zydus') })
+      await user.upload(fileInput(), docx())
+      await screen.findByDisplayValue('Zydus')
+      await remove(user)
+      expect(customerBox()).toHaveValue('')
+    })
+
+    it('ignores a name that arrives after its file was removed', async () => {
+      let answer: (name: string) => void = () => undefined
+      const findCustomer = () => new Promise<string>((resolve) => (answer = resolve))
+      const { user, fileInput } = setup({ findCustomer })
+      await user.upload(fileInput(), docx())
+      await remove(user)
+      await act(async () => {
+        answer('Zydus')
+        await Promise.resolve()
+      })
+      expect(customerBox()).toHaveValue('')
+    })
+
+    it('leaves the box empty when the name cannot be read', async () => {
+      const { user, fileInput } = setup({
+        findCustomer: vi.fn().mockRejectedValue(new Error('down')),
+      })
+      await user.upload(fileInput(), docx())
+      expect(customerBox()).toHaveValue('')
+    })
   })
 })

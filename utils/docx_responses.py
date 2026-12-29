@@ -38,6 +38,8 @@ _VENDOR = re.compile(r"vendor|supplier|bidder|manufacturer|glatt|offered|seller"
 _GENERIC = re.compile(r"remark|response|comment|deviation|compliance|reply", re.I)
 # ...and it is not the customer's own column.
 _CUSTOMER = re.compile(r"customer|purchaser|buyer|client|owner|\buser\b", re.I)
+# A column for our own people ("Internal comment, not to be forwarded to the customer").
+INTERNAL_HEADER = re.compile(r"\bintern|not to be forwarded", re.I)
 
 _HEADER_ROWS = 3             # the header is among the first rows
 _MAX_HEADER = 40             # characters: a header is a label, not a paragraph
@@ -84,7 +86,7 @@ def _tc_text(tc) -> str:
     return " ".join("".join(t.text or "" for t in p.iter(qn("w:t"))) for p in tc.iter(qn("w:p"))).strip()
 
 
-def _build_grid(tbl) -> Grid:
+def build_grid(tbl) -> Grid:
     rows: List[List[Cell]] = []
     for tr in tbl.findall(qn("w:tr")):
         column = 0
@@ -120,7 +122,8 @@ def _find_answer_column(grid: Grid) -> Optional[Tuple[int, str]]:
     for row_index, row in enumerate(grid.rows[:_HEADER_ROWS]):
         for cell in row:
             text = _tc_text(cell.tc)
-            if text and cell.span == 1 and len(text) <= _MAX_HEADER:
+            if (text and cell.span == 1 and len(text) <= _MAX_HEADER
+                    and not INTERNAL_HEADER.search(text)):
                 headers.append((cell.start, text, row_index))
 
     vendor = [h for h in headers if _VENDOR.search(h[1]) and _GENERIC.search(h[1])]
@@ -153,7 +156,7 @@ def build_units(doc) -> List[Unit]:
             tr, tbl = tc.getparent(), tc.getparent().getparent()
             grid = grids.get(tbl)
             if grid is None:
-                grid = grids[tbl] = _build_grid(tbl)
+                grid = grids[tbl] = build_grid(tbl)
             rows = tbl.findall(qn("w:tr"))
             unit.grid, unit.row = grid, rows.index(tr)
             unit.cell = next((c for c in grid.rows[unit.row] if c.tc is tc), None)

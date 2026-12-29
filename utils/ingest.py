@@ -87,6 +87,38 @@ def _abbreviations(docx_bytes: Optional[bytes], document_name: str) -> list:
         return []
 
 
+def _deviation_list(docx_bytes: Optional[bytes], document_name: str):
+    """The file's rows when it is a Glatt deviation list (utils/deviation_list.py), or None."""
+    if not docx_bytes:
+        return None
+    from utils.deviation_list import read_deviation_list
+    try:
+        found = read_deviation_list(docx_bytes)
+    except Exception:  # noqa: BLE001 - an odd table must not stop an ordinary URS from being read
+        logger.warning("Could not look for a deviation list in %s", document_name, exc_info=True)
+        return None
+    if found and not found.rows:
+        raise IngestError(
+            f"This deviation list gives only clause numbers for its {found.without_wording} answers, "
+            "not the wording of the requirements, so the answers cannot be matched to anything. "
+            "Upload the customer's URS with Glatt's comments in it instead.")
+    return found
+
+
+def _extract(processor, text: str, document_name: str, docx_bytes: Optional[bytes],
+             pdf_comments: Dict[str, list], deviations) -> Dict[str, Any]:
+    if deviations is None:
+        return processor.extract_requirements_with_comments_holistically(
+            full_document_text=text, document_name=document_name, file_bytes=docx_bytes,
+            comments=pdf_comments)
+    from utils.deviation_list import as_pairs
+    from utils.unlimited_ocr_processor import RequirementStructurer
+    pairs = as_pairs(deviations, RequirementStructurer(), document_name)
+    return {'requirements': [pair['requirement'] for pair in pairs],
+            'requirement_comment_pairs': pairs,
+            'total_comments': deviations.answered}
+
+
 def ingest_document(path: Path, document_name: str, mode: str, processor, vectorstore,
                     progress: Optional[ProgressCallback] = None) -> Dict[str, Any]:
     """
@@ -118,13 +150,19 @@ def ingest_document(path: Path, document_name: str, mode: str, processor, vector
             "Could not extract meaningful text from the document "
             f"({len(text.strip()) if text else 0} characters read).")
     logger.info("Read %d characters from %s", len(text), document_name)
+    deviations = _deviation_list(docx_bytes, document_name)
     report("parsing", 1, 1)
 
     if mode == MODE_COMMENTS:
         report("comments")
-        items = processor.extract_comments_and_responses(
-            full_document_text=text, document_name=document_name, file_bytes=docx_bytes,
-            comments=pdf_comments)
+        if deviations is not None:
+            pairs = _extract(processor, text, document_name, docx_bytes, {}, deviations)
+            items = [{'requirement_text': pair['requirement']['text'], 'comments': pair['comments']}
+                     for pair in pairs['requirement_comment_pairs'] if pair['comments']]
+        else:
+            items = processor.extract_comments_and_responses(
+                full_document_text=text, document_name=document_name, file_bytes=docx_bytes,
+                comments=pdf_comments)
         authors = sorted({c.get('author', 'Unknown')
                           for item in items for c in item.get('comments', [])
                           if isinstance(c, dict)})
@@ -138,9 +176,7 @@ def ingest_document(path: Path, document_name: str, mode: str, processor, vector
         }
 
     report("structuring")
-    extraction = processor.extract_requirements_with_comments_holistically(
-        full_document_text=text, document_name=document_name, file_bytes=docx_bytes,
-        comments=pdf_comments)
+    extraction = _extract(processor, text, document_name, docx_bytes, pdf_comments, deviations)
     requirements = extraction.get('requirements', [])
     pairs = extraction.get('requirement_comment_pairs', [])
     if not requirements:
@@ -168,4 +204,6 @@ def ingest_document(path: Path, document_name: str, mode: str, processor, vector
         'total_comments': extraction.get('total_comments', 0),
         'by_category': dict(Counter(r.get('category', 'unknown') for r in requirements)),
         'by_priority': dict(Counter(r.get('priority', 'unknown') for r in requirements)),
+        # Answers in a deviation list that name their requirement only by number, so were left out.
+        'answers_without_wording': deviations.without_wording if deviations else 0,
     }

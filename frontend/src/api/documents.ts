@@ -1,5 +1,12 @@
 import { request } from './client'
-import type { DocumentSummary, JobCreated, Mode, Requirement, UploadAccepted } from './types'
+import type {
+  CustomerSuggestion,
+  DocumentSummary,
+  JobCreated,
+  Mode,
+  Requirement,
+  UploadAccepted,
+} from './types'
 
 export function listDocuments(): Promise<DocumentSummary[]> {
   return request<DocumentSummary[]>('/documents')
@@ -34,6 +41,17 @@ export interface UploadOptions {
   /** Who the URS is from and what machines it asks for. */
   customer?: string
   machineTypes?: readonly string[]
+}
+
+/** The customer a Word file says it is for, or null. Nothing is stored. */
+export async function suggestCustomer(file: File): Promise<string | null> {
+  const form = new FormData()
+  form.append('file', file)
+  const { customer } = await request<CustomerSuggestion>('/documents/customer', {
+    method: 'POST',
+    body: form,
+  })
+  return customer
 }
 
 export function uploadDocument({

@@ -60,6 +60,24 @@ def customer_names(profiles: Dict[str, Profile]) -> List[str]:
     return sorted(found.values(), key=str.casefold)
 
 
+def name_on_file(customer: Optional[str], names: Iterable[str]) -> Optional[str]:
+    """
+    A name read from a document, as it is already on file if it is: the same name, or the one
+    longer name that starts with it ("Alpha" for "ALPHA PHARMACEUTICALS LIMITED"). Only for a
+    suggestion a person will confirm.
+    """
+    cleaned = clean_customer(customer)
+    if not cleaned:
+        return None
+    names = list(names)
+    same = _spelling(cleaned, names)
+    if same in names:
+        return same
+    words = cleaned.casefold().split()
+    longer = [name for name in names if name.casefold().split()[:len(words)] == words]
+    return longer[0] if len(longer) == 1 else cleaned
+
+
 def preference_for(document_name: str, profiles: Dict[str, Profile]) -> Optional[Dict[str, Any]]:
     """
     What matching should look at first for this document, or None if nothing is known about it.

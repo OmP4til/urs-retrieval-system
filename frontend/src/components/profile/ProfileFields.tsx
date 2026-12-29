@@ -13,6 +13,8 @@ interface ProfileFieldsProps {
   onCustomerChange: (value: string) => void
   onMachineTypesChange: (values: string[]) => void
   disabled?: boolean
+  /** The customer's name was read from the document and nobody has changed it. */
+  readFromFile?: boolean
 }
 
 /**
@@ -26,6 +28,7 @@ export function ProfileFields({
   onCustomerChange,
   onMachineTypesChange,
   disabled = false,
+  readFromFile = false,
 }: ProfileFieldsProps) {
   const listId = useId()
   const hintId = useId()
@@ -62,6 +65,7 @@ export function ProfileFields({
           ))}
         </datalist>
         <p id={hintId} className={styles.hint} aria-live="polite">
+          {readFromFile ? 'Read from the document, please check it. ' : ''}
           {key === ''
             ? 'Start typing to pick a customer already on file, or enter a new one.'
             : known

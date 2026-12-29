@@ -15,7 +15,8 @@ from api import schemas
 from api.auth import COOKIE, current_user
 from utils import docx_responses, jobs, uploads, word_export
 from utils.comment_format import extract_clean_comments
-from utils.document_profiles import MAX_CUSTOMER_CHARS, clean_customer, customer_names
+from utils.document_profiles import (MAX_CUSTOMER_CHARS, clean_customer, customer_key,
+                                     customer_names, name_on_file)
 from utils.ingest import MODE_MATCH, MODE_STORE, MODES
 from utils.responses import DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT
 
@@ -141,6 +142,36 @@ async def document_requirements(request: Request, document_id: int,
     } for r in rows]
 
 
+@router.post("/documents/customer", response_model=schemas.CustomerSuggestion)
+async def suggest_customer(request: Request, file: UploadFile = File(...)):
+    """
+    The customer a Word file names ("Customer name: ..."), to fill in the upload form for a person
+    to confirm. Nothing is stored. Null when the file does not say, or is not a .docx.
+    """
+    from utils.deviation_list import find_customer
+    found = await run_in_threadpool(find_customer, file.file)
+    if not found:
+        return {'customer': None}
+    profiles = await run_in_threadpool(_profiles_or_empty, _services(request))
+    return {'customer': name_on_file(found, customer_names(profiles))}
+
+
+async def _refuse_another_customers_name(svc: jobs.Services, name: str,
+                                         customer: Optional[str]) -> None:
+    """
+    A document is known by its file name, so a second customer's "URS.docx" would be taken for the
+    first one's: the stored file would be matched, and handed to the wrong customer.
+    """
+    profiles = await run_in_threadpool(_profiles_or_empty, svc)
+    on_file = profiles.get(name, {}).get('customer')
+    given = clean_customer(customer)
+    if on_file and given and customer_key(on_file) != customer_key(given):
+        raise HTTPException(status_code=409, detail=(
+            f"'{name}' is already stored for {on_file}. If this is a different document, rename the "
+            f"file and upload it again. If it is the same one and the customer is wrong, change the "
+            f"customer on the Documents page."))
+
+
 @router.post("/documents", response_model=schemas.UploadAccepted, status_code=202)
 async def upload_document(request: Request, response: Response,
                           file: UploadFile = File(...),
@@ -160,7 +191,8 @@ async def upload_document(request: Request, response: Response,
 
     A file whose name is already stored is not read again unless ``force`` is
     set: ``match`` goes straight to matching the stored
-    copy, ``store`` has nothing to do. ``comments`` always reads the file.
+    copy, ``store`` has nothing to do. ``comments`` always reads the file. A name
+    stored for a different customer is refused (409).
     """
     if mode not in MODES:
         raise HTTPException(status_code=422, detail=f"mode must be one of {', '.join(MODES)}")
@@ -173,6 +205,8 @@ async def upload_document(request: Request, response: Response,
 
         # Filed before any job is queued, so the match that follows can read it.
         machines = _machine_types(machine_types or [])
+        if existing and mode in (MODE_MATCH, MODE_STORE):
+            await _refuse_another_customers_name(svc, name, customer)
         if mode in (MODE_MATCH, MODE_STORE) and (clean_customer(customer) or machines):
             await run_in_threadpool(svc.profiles.save, name, customer, machines or None)
 

@@ -139,6 +139,40 @@ def test_reading_comments_only_files_nothing():
     assert services.profiles.all() == {}
 
 
+def test_a_file_name_stored_for_another_customer_is_refused():
+    services = make_services()
+    name = services.repository.list_documents()[0]['name']
+    services.profiles.save(name, 'Zydus')
+
+    def send(client, **data):
+        return client.post("/api/documents", data=data, files={
+            'file': (name, docx_bytes(), 'application/octet-stream')})
+
+    with client_for(services) as (client, _):
+        for data in ({}, {'force': 'true'}, {'mode': 'store'}):
+            refused = send(client, customer='Cipla', **data)
+            assert refused.status_code == 409 and 'Zydus' in refused.json()['detail'], data
+        assert services.profiles.all()[name]['customer'] == 'Zydus'
+        assert send(client, customer='ZYDUS').status_code == 202        # the same customer
+
+
+def test_the_customer_a_file_names_is_suggested_as_it_is_on_file():
+    from test_deviation_list import deviation_docx
+    services = make_services()
+    services.profiles.save('Old.docx', 'ALPHA PHARMA LIMITED')
+    with client_for(services) as (client, _):
+        def suggest(content):
+            answer = client.post("/api/documents/customer", files={
+                'file': ('List.docx', content, 'application/octet-stream')})
+            assert answer.status_code == 200
+            return answer.json()
+        assert suggest(deviation_docx(customer='Alpha Pharma - Unit 2, Pune')) == {
+            'customer': 'ALPHA PHARMA LIMITED'}
+        assert suggest(docx_bytes()) == {'customer': None}
+        assert suggest(b'not a Word file') == {'customer': None}
+    assert set(services.profiles.all()) == {'Old.docx'}
+
+
 def test_a_stored_document_can_be_given_its_customer_later():
     with machine_types('Coater'), client_for() as (client, services):
         saved = client.put("/api/documents/7/profile",

@@ -28,6 +28,8 @@ interface UploadFormProps {
   onFileChange?: (file: File | null) => void
   /** The customers on file and the machine types; undefined until the server has said. */
   options?: ProfileOptions
+  /** Reads the customer's name from a file, or null when it does not say. */
+  findCustomer?: (file: File) => Promise<string | null>
 }
 
 export function UploadForm({
@@ -36,11 +38,16 @@ export function UploadForm({
   serverError = null,
   onFileChange,
   options,
+  findCustomer,
 }: UploadFormProps) {
   const [file, setFile] = useState<File | null>(null)
   const [mode, setMode] = useState<Mode>('match')
   const [force, setForce] = useState(false)
   const [customer, setCustomer] = useState('')
+  // The name that was read from the file, while it stands as it was read.
+  const [readName, setReadName] = useState<string | null>(null)
+  const latestFile = useRef<File | null>(null)
+  const customerInput = useRef('')
   const [machineTypes, setMachineTypes] = useState<string[]>([])
   // Changing this starts the file picker afresh. A picker that has already held a file will not
   // report the very same file chosen again, which is exactly what someone who removed a wrong
@@ -51,6 +58,26 @@ export function UploadForm({
   function chooseFile(next: File | null) {
     setFile(next)
     onFileChange?.(next)
+    latestFile.current = next
+    // A name read from the previous file does not belong to this one. A typed name stays.
+    if (readName !== null) changeCustomer('')
+    if (next && findCustomer && validateFile(next) === null) void fillInCustomer(next, findCustomer)
+  }
+
+  async function fillInCustomer(from: File, find: (file: File) => Promise<string | null>) {
+    // Only a convenience: if the name cannot be read, it is typed as before.
+    const name = await find(from).catch(() => null)
+    if (name === null || latestFile.current !== from) return
+    // Someone who has started typing knows better than the file.
+    if (customerInput.current !== '') return
+    changeCustomer(name)
+    setReadName(name)
+  }
+
+  function changeCustomer(value: string) {
+    customerInput.current = value
+    setCustomer(value)
+    setReadName(null)
   }
 
   function removeFile() {
@@ -107,7 +134,8 @@ export function UploadForm({
           customer={customer}
           machineTypes={machineTypes}
           options={options}
-          onCustomerChange={setCustomer}
+          onCustomerChange={changeCustomer}
+          readFromFile={readName !== null}
           onMachineTypesChange={setMachineTypes}
           disabled={isSubmitting}
         />

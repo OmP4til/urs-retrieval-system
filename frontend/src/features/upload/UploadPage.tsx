@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 
-import { ApiError, type UploadAccepted } from '@/api'
+import { ApiError, suggestCustomer, type UploadAccepted } from '@/api'
 import { ButtonLink, Card, Notice, PageHeader } from '@/components/ui'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useProfileOptions } from '@/hooks/useProfileOptions'
@@ -72,6 +72,7 @@ export function UploadPage() {
             serverError={serverError}
             onFileChange={choose}
             options={options.data}
+            findCustomer={suggestCustomer}
           />
         </Card>
 
