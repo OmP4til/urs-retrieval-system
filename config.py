@@ -99,9 +99,9 @@ UNLIMITED_OCR_MIN_FREE_GB = float(os.getenv("UNLIMITED_OCR_MIN_FREE_GB", "7"))
 # lifting and positioning device, inlet air temperature, MOC certificates,
 # solution tank and stirrer. False pairs start at about 0.56.
 MASTER_DB_THRESHOLD = float(os.getenv("MASTER_DB_THRESHOLD", "0.58"))
-# Comments are placed by their DOCX anchor alone - see
-# _pair_comments_to_requirements - so there is no comment similarity
-# threshold. A comment whose anchor cannot be placed is left unattached
+# Comments are placed by where they stand in the Word file - see
+# utils/comment_places.py - so there is no comment similarity
+# threshold. A comment that cannot be placed is reported, and left unattached
 # rather than guessed onto the nearest requirement.
 POSTGRES_SEARCH_THRESHOLD = float(os.getenv("POSTGRES_SEARCH_THRESHOLD", "0.30"))
 # 0.60 so genuine paraphrases count, not only near-verbatim text. Embeddings

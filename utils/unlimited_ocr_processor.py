@@ -642,12 +642,16 @@ class UnlimitedOCRProcessor:
                                                         document_name: str = "Document",
                                                         file_bytes: Optional[bytes] = None,
                                                         comments: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+                                                        read_from: Optional[bytes] = None,
                                                         ) -> Dict[str, Any]:
         """
-        Extract requirements and pair them with their DOCX comments, or with ``comments``
-        already read from a PDF (see ``utils.pdf_text``).
+        Extract requirements and pair them with their comments: a Word file's by where they stand
+        in it (``utils.comment_places``), a PDF's, passed in ``comments``, by the words they are on.
 
-        Returns {'requirements', 'requirement_comment_pairs', 'total_comments'}.
+        ``read_from`` is the Word file the text was read from, when that is not ``file_bytes``:
+        the one with the text of its pictures typed in.
+
+        Returns {'requirements', 'requirement_comment_pairs', 'total_comments', 'unplaced_comments'}.
         """
         requirements = self.extract_requirements_holistically(full_document_text, document_name)
 
@@ -658,14 +662,17 @@ class UnlimitedOCRProcessor:
             structured = _load_docx_comments(file_bytes)
             logger.info("Found %d commented text segments in DOCX", len(structured))
 
-        total_comments = 0
+        total_comments, unplaced = 0, []
         if structured:
-            total_comments = _pair_comments_to_requirements(pairs, structured)
+            total_comments, unplaced = pair_word_comments(
+                pairs, structured, read_from or file_bytes, document_name)
+            requirements = [pair['requirement'] for pair in pairs]
 
         return {
             'requirements': requirements,
             'requirement_comment_pairs': pairs,
             'total_comments': total_comments,
+            'unplaced_comments': unplaced,
             'comments': [],
             'comment_mappings': {},
         }
@@ -708,6 +715,34 @@ def _normalise_for_containment(text: str) -> str:
     the requirement text they actually came from.
     """
     return re.sub(r'[^a-z0-9]+', '', (text or '').lower())
+
+
+def pair_word_comments(pairs: List[Dict[str, Any]], structured: Dict[str, List[Dict[str, Any]]],
+                       docx_bytes: Optional[bytes], document_name: str
+                       ) -> Tuple[int, List[Dict[str, str]]]:
+    """
+    Attach comments by where they stand in the Word file, or by the words they are on when there is
+    no Word file (a PDF) or it cannot be followed. ``pairs`` is changed in place and can grow.
+
+    Returns the number attached and the comments that were not, as ``{on, comment}``.
+    """
+    from utils.comment_places import pair_comments, read_places
+    try:
+        places = read_places(docx_bytes) if docx_bytes else None
+    except Exception:  # noqa: BLE001 - the comments are then placed by their wording
+        logger.warning("Could not follow where the comments stand in %s", document_name, exc_info=True)
+        places = None
+    if places is None:
+        return _pair_comments_to_requirements(pairs, structured), []
+    structurer = RequirementStructurer()
+    before = len(pairs)
+    attached, left = pair_comments(pairs, structured, places, structurer, document_name)
+    if len(pairs) != before:
+        requirements = [pair['requirement'] for pair in pairs]
+        for number, requirement in enumerate(requirements, 1):
+            requirement['id'] = 'UOCR_REQ_{:03d}'.format(number)
+        structurer._link_dependencies(requirements)
+    return attached, left
 
 
 def _pair_comments_to_requirements(pairs: List[Dict[str, Any]],
@@ -945,6 +980,11 @@ class RequirementStructurer:
         priority, confidence = self._score(statement)
         return self._describe(statement, context, context, priority or 'medium',
                               confidence or 0.7, number)
+
+    def line(self, raw: str) -> str:
+        """One line of a document, a table row with " | " between its cells, worded as it is stored."""
+        readable = self._clean_table_row(raw) if '|' in raw else self.BULLET_RE.sub('', raw.strip())
+        return self._clean(readable, min_len=self.TABLE_MIN_LEN)
 
     def _describe(self, statement: str, section: str, context: str, priority: str,
                   confidence: float, number: int) -> Dict[str, Any]:

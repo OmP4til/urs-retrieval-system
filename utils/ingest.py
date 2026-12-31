@@ -44,6 +44,7 @@ class Source:
     docx_bytes: Optional[bytes] = None                              # None for a PDF
     pdf_comments: Dict[str, list] = field(default_factory=dict)     # empty for anything else
     pictures: Any = None                                            # DocumentPictures, for Word
+    read_from: Optional[bytes] = None       # the Word file with its pictures' text typed in, if any
 
 
 def _read_word(path: Path) -> Source:
@@ -62,7 +63,8 @@ def _read_word(path: Path) -> Source:
     with tempfile.TemporaryDirectory(prefix="urs_word_", ignore_cleanup_errors=True) as folder:
         copy = Path(folder) / "document.docx"
         copy.write_bytes(typed_in)
-        return Source(extract_text_from_docx(str(copy)), docx_bytes, pictures=pictures)
+        return Source(extract_text_from_docx(str(copy)), docx_bytes, pictures=pictures,
+                      read_from=typed_in)
 
 
 def read_document(path: Path, processor) -> Source:
@@ -145,11 +147,12 @@ def _comments(source: Source, document_name: str) -> Dict[str, list]:
 
 
 def _extract(processor, text: str, document_name: str, docx_bytes: Optional[bytes],
-             comments: Dict[str, list], deviations, pictures=None) -> Dict[str, Any]:
+             comments: Dict[str, list], deviations, pictures=None,
+             read_from: Optional[bytes] = None) -> Dict[str, Any]:
     if deviations is None:
         extraction = processor.extract_requirements_with_comments_holistically(
             full_document_text=text, document_name=document_name, file_bytes=docx_bytes,
-            comments=comments)
+            comments=comments, read_from=read_from)
         if pictures is not None:
             pictures.mark(extraction.get('requirements', []))
         return extraction
@@ -220,7 +223,8 @@ def ingest_document(path: Path, document_name: str, mode: str, processor, vector
         }
 
     report("structuring")
-    extraction = _extract(processor, text, document_name, docx_bytes, comments, deviations, pictures)
+    extraction = _extract(processor, text, document_name, docx_bytes, comments, deviations, pictures,
+                          source.read_from)
     requirements = extraction.get('requirements', [])
     pairs = extraction.get('requirement_comment_pairs', [])
     if not requirements:
@@ -244,8 +248,11 @@ def ingest_document(path: Path, document_name: str, mode: str, processor, vector
         'extracted': len(requirements),
         'added': stats.get('added', len(requirements)),
         'skipped': stats.get('skipped', 0),
+        'updated': stats.get('updated', 0),     # of those: comments or pictures changed
         'with_comments': sum(1 for p in pairs if p.get('comments')),
         'total_comments': extraction.get('total_comments', 0),
+        # Comments in the Word file that could not be placed on one requirement: {on, comment}.
+        'unplaced_comments': extraction.get('unplaced_comments', []),
         'by_category': dict(Counter(r.get('category', 'unknown') for r in requirements)),
         'by_priority': dict(Counter(r.get('priority', 'unknown') for r in requirements)),
         # Answers in a deviation list that name their requirement only by number, so were left out.

@@ -115,6 +115,9 @@ Result of a saving job (`GET /api/jobs/{id}/result`):
 ```
 
 `match_job_id` is present in `match` mode: follow that job for the three tables.
+`updated` counts the already stored requirements whose comments or pictures changed on this reading.
+`unplaced_comments` lists the Word comments that could not be placed on one requirement, as
+`{on, comment}`: the line each is on and what it says.
 In `comments` mode the result is `{mode, document, commented_requirements,
 total_comments, authors}`.
 

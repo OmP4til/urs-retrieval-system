@@ -87,6 +87,42 @@ class PostgresVectorStoreGemini:
                     (document_name,))
         return {self._requirement_key(row[0]) for row in cur.fetchall()}
 
+    @staticmethod
+    def _said(comments: Optional[str]) -> List[tuple]:
+        """What a stored comments column says, to tell whether reading the file again changed it."""
+        try:
+            found = json.loads(comments)['comments'] if comments else []
+            return [(c.get('comment_text'), c.get('author'), c.get('pictures')) for c in found]
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return [(comments, None, None)]
+
+    def _refresh_stored(self, cur, document_name: str, again: Dict[str, tuple]) -> int:
+        """
+        Bring the rows already stored for a document up to date with a new reading of its file:
+        ``again`` is {requirement key: (comments, picture fields)}. The rows keep their ids, because
+        the reviewers' responses are filed under them. Returns how many rows changed.
+
+        A reading that found no comment at all does not clear the stored ones: it is more likely a
+        clean copy, or a scan, than a file whose every comment was removed.
+        """
+        has_comments = any(comments for comments, _ in again.values())
+        cur.execute("SELECT id, requirement, comments, metadata FROM requirements "
+                    "WHERE document_name = %s", (document_name,))
+        changed = 0
+        for row_id, text, stored, metadata in cur.fetchall():
+            comments, pictures = again.get(self._requirement_key(text), (None, None))
+            if pictures is None:
+                continue                                    # not in this reading
+            if not has_comments or self._said(stored) == self._said(comments):
+                comments = stored
+            new_pictures = any((metadata or {}).get(k) != v for k, v in pictures.items())
+            if comments == stored and not new_pictures:
+                continue
+            cur.execute("UPDATE requirements SET comments = %s, metadata = %s WHERE id = %s",
+                        (comments, Json({**(metadata or {}), **pictures}), row_id))
+            changed += 1
+        return changed
+
     # How many texts the model embeds per call. Measured on 8 CPU cores: 8, 16 and 32 are all
     # within 5% of each other (about 17 texts a second, three times one at a time); 64 is slower.
     EMBED_BATCH_SIZE = 32
@@ -215,7 +251,7 @@ class PostgresVectorStoreGemini:
             document_name: Name of the source document
             matched_document_name: Optional name of matched document
             skip_duplicates: When True (default), requirements already stored for
-                this document are not inserted again.
+                this document are not inserted again; their comments are brought up to date.
 
         Returns:
             bool: Success status. Counts land in self.last_add_stats.
@@ -228,6 +264,8 @@ class PostgresVectorStoreGemini:
             skipped = 0
 
             pending = []          # (text, metadata, comments_json), in document order
+            again = {}            # already stored: key -> (comments_json, picture fields)
+            stored_before = frozenset(seen)
             for pair in requirement_comment_pairs:
                 requirement_obj = pair.get('requirement', {})
                 associated_comments = pair.get('comments', [])
@@ -239,9 +277,11 @@ class PostgresVectorStoreGemini:
                     continue
 
                 key = self._requirement_key(req_text)
-                if skip_duplicates and (not key or key in seen):
+                known = skip_duplicates and (not key or key in seen)
+                if known:
                     skipped += 1
-                    continue
+                    if key not in stored_before or key in again:
+                        continue
                 seen.add(key)
 
                 # Create metadata with requirement details
@@ -284,7 +324,11 @@ class PostgresVectorStoreGemini:
                     }
                     individual_comments = json.dumps(comments_data)
 
-                pending.append((req_text, metadata, individual_comments))
+                if known:
+                    again[key] = individual_comments, {
+                        name: metadata[name] for name in ('pictures', 'from_picture') if name in metadata}
+                else:
+                    pending.append((req_text, metadata, individual_comments))
 
             # Symmetric prefix - see add_requirements. One batch for the whole document.
             vectors = self._embed_texts(cur, [text for text, _, _ in pending])
@@ -297,12 +341,13 @@ class PostgresVectorStoreGemini:
                   for (text, metadata, comments), vector in zip(pending, vectors)],
                 template="(%s, %s::vector, %s, %s, %s, %s, %s)", page_size=500)
             added = len(pending)
+            updated = self._refresh_stored(cur, document_name, again) if again else 0
 
             conn.commit()
             cur.close()
             conn.close()
 
-            self.last_add_stats = {'added': added, 'skipped': skipped,
+            self.last_add_stats = {'added': added, 'skipped': skipped, 'updated': updated,
                                    'total': len(requirement_comment_pairs)}
             if skipped:
                 print(f"[OK] Added {added} new requirements with individual comments "

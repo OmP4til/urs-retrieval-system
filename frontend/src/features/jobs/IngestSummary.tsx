@@ -26,6 +26,8 @@ export function IngestSummary({ result }: { result: IngestResult }) {
   const leftOut = result.answers_without_wording ?? 0
   const fromPictures = result.read_from_pictures ?? 0
   const unread = result.unread_pictures ?? 0
+  const updated = result.updated ?? 0
+  const unplaced = result.unplaced_comments ?? []
   return (
     <Card title="Document read">
       <div className={styles.metrics}>
@@ -34,7 +36,13 @@ export function IngestSummary({ result }: { result: IngestResult }) {
         <Metric
           label="Already stored"
           value={result.skipped}
-          hint={result.skipped > 0 ? 'Skipped, not duplicated' : undefined}
+          hint={
+            updated > 0
+              ? `Not duplicated; comments updated on ${updated}`
+              : result.skipped > 0
+                ? 'Skipped, not duplicated'
+                : undefined
+          }
         />
         <Metric
           label="With reviewer comments"
@@ -66,6 +74,23 @@ export function IngestSummary({ result }: { result: IngestResult }) {
             {unread === 1 ? '1 picture' : `${unread} pictures`} could not be read. If there are
             requirements in {unread === 1 ? 'it' : 'them'}, they are missing here.
           </p>
+        </Notice>
+      ) : null}
+
+      {unplaced.length > 0 ? (
+        <Notice tone="warning">
+          <p>
+            {unplaced.length === 1 ? '1 comment is' : `${unplaced.length} comments are`} not
+            attached to a requirement, because it is not certain which one is meant:
+          </p>
+          <ul className={styles.unplaced}>
+            {unplaced.map(({ on, comment }, index) => (
+              <li key={index}>
+                {on ? `On “${on}”: ` : null}
+                {comment}
+              </li>
+            ))}
+          </ul>
         </Notice>
       ) : null}
 

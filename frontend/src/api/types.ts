@@ -197,6 +197,8 @@ export interface IngestResult {
   extracted: number
   added: number
   skipped: number
+  /** Of the skipped ones, those whose comments or pictures were brought up to date. */
+  updated?: number
   with_comments: number
   total_comments: number
   by_category: Record<string, number>
@@ -207,6 +209,8 @@ export interface IngestResult {
   read_from_pictures?: number
   /** Pictures nothing could be read from. */
   unread_pictures?: number
+  /** Word comments that could not be placed on one requirement: the line each is on, and its text. */
+  unplaced_comments?: { on: string; comment: string }[]
   /** Present in `match` mode: follow this job for the three tables. */
   match_job_id?: number
 }

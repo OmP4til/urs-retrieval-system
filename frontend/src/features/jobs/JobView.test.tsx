@@ -159,11 +159,13 @@ describe('JobView', () => {
       document: { id: 6032, name: 'GLATT copy.docx' },
       extracted: 331,
       added: 331,
-      skipped: 0,
+      skipped: 12,
+      updated: 3,
       with_comments: 90,
       total_comments: 97,
       by_category: { control: 142, safety: 26 },
       by_priority: { critical: 159, medium: 90 },
+      unplaced_comments: [{ on: 'Logo', comment: 'Which logo?' }],
       match_job_id: 17,
     })
     renderWithProviders(<JobView jobId={15} />)
@@ -174,6 +176,9 @@ describe('JobView', () => {
       'href',
       '/documents/6032',
     )
+    expect(screen.getByText('Not duplicated; comments updated on 3')).toBeInTheDocument()
+    expect(screen.getByText(/1 comment is not attached/)).toBeInTheDocument()
+    expect(screen.getByText('On “Logo”: Which logo?')).toBeInTheDocument()
     // ...and, underneath, the match job it started.
     expect(await screen.findByText(/Checking the master database/)).toBeInTheDocument()
     expect(api.getJob).toHaveBeenCalledWith(17)

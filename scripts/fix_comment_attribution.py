@@ -4,7 +4,7 @@ Re-extract stored documents so their comments are attributed correctly.
 
 Comments used to be placed by similarity when their DOCX anchor could not be
 located, and anchors sharing the same text merged into one. Both are fixed in
-_pair_comments_to_requirements, but rows already in the database still carry
+utils/comment_places.py, but rows already in the database still carry
 the wrong attributions - the fix applies at extraction time, not to stored
 data.
 
@@ -33,7 +33,7 @@ from utils.extractors import extract_text_from_docx, extract_text_from_file
 from utils.postgres_vectorstore_gemini import PostgresVectorStoreGemini
 from utils.unlimited_ocr_processor import (RequirementStructurer,
                                            _load_docx_comments,
-                                           _pair_comments_to_requirements,
+                                           pair_word_comments,
                                            convert_doc_to_docx)
 
 # Where a stored document's source file might live.
@@ -92,7 +92,8 @@ def extract(source: Path, document_name: str):
     if suffix == '.docx':
         structured = _load_docx_comments(raw)
         if structured:
-            attached = _pair_comments_to_requirements(pairs, structured)
+            attached, _ = pair_word_comments(pairs, structured, raw, document_name)
+            requirements = [pair['requirement'] for pair in pairs]
 
     return requirements, pairs, attached
 

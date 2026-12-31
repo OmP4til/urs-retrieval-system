@@ -141,6 +141,14 @@ separate processes. They share code through `utils/` and nothing else.
   the original; a sign the reader left out is marked `[?]`, never guessed. Only the key is stored: the picture
   is taken from the kept Word file (`GET /api/documents/{id}/pictures/{key}`) and drawn afresh as a PNG. WMF
   and EMF are not opened. No picture may ever stop an upload. `tests/test_document_pictures.py` pins the rules.
+- **A Word comment goes to the requirement it stands on, by place and not by wording**
+  (`utils/comment_places.py`, lxml only). The requirements are found again in the file and get the comments
+  whose stretch touches them. A commented line that was not a requirement ("Mixer speed | in rpm", a heading)
+  becomes one, because somebody answered it. What the place cannot settle, such as a line that stands twice, is
+  never guessed: it is returned as `unplaced_comments` and shown after the upload. The older pairing by wording
+  in `utils/unlimited_ocr_processor.py` is for PDFs and for a file that cannot be followed.
+  Reading a stored file again (`force`) updates the comments on the rows it already has and keeps their ids,
+  which the reviewers' responses are filed under. `tests/test_comment_places.py` pins the rules.
 - **Never embed what is already stored.** Embedding is nearly all of the time (about 15 texts a
   second on CPU). A stored document's vectors are in the table, so `match_document` reads them
   (`get_embeddings`) and passes them to `match_requirements(embeddings=...)`, which searches the

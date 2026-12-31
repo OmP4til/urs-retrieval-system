@@ -4,6 +4,12 @@
   gap: var(--space-3);
 }
 
+.unplaced {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+  overflow-wrap: anywhere;
+}
+
 .breakdowns {
   display: flex;
   flex-wrap: wrap;
