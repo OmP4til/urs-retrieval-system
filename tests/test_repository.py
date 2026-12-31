@@ -107,6 +107,15 @@ def test_check_connection_is_false_when_the_database_is_unreachable():
         nowhere.close()
 
 
+def test_pictures_are_looked_up_by_document_and_wording():
+    repo, database = repo_with([('A.docx', 'Zones', {'pictures': ['k'], 'from_picture': True}, None, 3)])
+    assert repo.get_pictures([('A.docx', 'Zones'), ('B.docx', 'Tank')]) == {
+        ('A.docx', 'Zones'): {'document_id': 3, 'pictures': ['k'], 'from_picture': True,
+                              'comments': None}}
+    assert database.executed[0][1][:2] == (['A.docx', 'B.docx'], ['Zones', 'Tank'])
+    assert repo.get_pictures([]) == {} and len(database.executed) == 1
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items())
              if n.startswith("test_") and callable(f)]

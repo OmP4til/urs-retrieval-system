@@ -16,15 +16,22 @@ from typing import Any, Dict, List
 MAX_INLINE_COMMENTS = 3
 
 
-def extract_clean_comments(comments_data: Any) -> List[Dict[str, str]]:
+def _pictures(comment: Dict[str, Any]) -> Dict[str, Any]:
+    """The pictures a comment has, when it has any (utils/document_pictures.py)."""
+    if not isinstance(comment.get('pictures'), list):
+        return {}
+    return {'pictures': comment['pictures'], 'from_picture': bool(comment.get('from_picture'))}
+
+
+def extract_clean_comments(comments_data: Any) -> List[Dict[str, Any]]:
     """
     Extract clean, readable comments from any of the stored formats.
 
-    Returns a list of dicts with ``text`` and ``author`` keys, plus ``type``
-    where the source recorded one. Never raises: unreadable data degrades to a
+    Returns a list of dicts with ``text`` and ``author`` keys, plus ``type``,
+    ``pictures`` and ``from_picture`` where the source recorded them. Never raises: unreadable data degrades to a
     truncated raw string, or an empty list when there is nothing substantial.
     """
-    clean_comments: List[Dict[str, str]] = []
+    clean_comments: List[Dict[str, Any]] = []
 
     if not comments_data:
         return clean_comments
@@ -55,6 +62,7 @@ def extract_clean_comments(comments_data: Any) -> List[Dict[str, str]]:
                             'text': comment.get('comment_text', comment.get('text', 'No comment text')),
                             'author': comment.get('author', 'Unknown'),
                             'type': comment.get('comment_type', 'response'),
+                            **_pictures(comment),
                         })
             else:
                 # A single comment dictionary.

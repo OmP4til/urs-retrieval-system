@@ -621,6 +621,7 @@ class UnlimitedOCRProcessor:
                         'comment_text': text,
                         'author': (c.get('author') or 'Unknown').strip(),
                         'comment_type': 'docx_structured',
+                        **_picture_fields(c),
                     })
             if not validated or not commented_text.strip():
                 continue
@@ -689,6 +690,11 @@ def _load_docx_comments(file_bytes: bytes) -> Dict[str, List[Dict[str, Any]]]:
     except Exception as e:
         logger.warning("Could not extract structured comments: %s", e)
         return {}
+
+
+def _picture_fields(comment: Dict[str, Any]) -> Dict[str, Any]:
+    """What a comment says about its pictures (utils/document_pictures.py), if it has any."""
+    return {name: comment[name] for name in ('pictures', 'from_picture') if name in comment}
 
 
 def _normalise_for_containment(text: str) -> str:
@@ -763,6 +769,7 @@ def _pair_comments_to_requirements(pairs: List[Dict[str, Any]],
                 'source': 'docx_structured',
                 'match_method': how,
                 'matched_to': anchor[:100],
+                **_picture_fields(comment),
             })
             existing.add(text)
             attached += 1

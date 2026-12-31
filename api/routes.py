@@ -6,8 +6,8 @@ import logging
 from typing import List, Optional
 from urllib.parse import quote
 
-from fastapi import (APIRouter, File, Form, HTTPException, Query, Request, Response,
-                     UploadFile, WebSocket, WebSocketDisconnect)
+from fastapi import (APIRouter, File, Form, HTTPException, Path as PathParam, Query, Request,
+                     Response, UploadFile, WebSocket, WebSocketDisconnect)
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -17,7 +17,9 @@ from utils import docx_responses, jobs, uploads, word_export
 from utils.comment_format import extract_clean_comments
 from utils.document_profiles import (MAX_CUSTOMER_CHARS, clean_customer, customer_key,
                                      customer_names, name_on_file)
+from utils.docx_pictures import KEY_PATTERN
 from utils.ingest import MODE_MATCH, MODE_STORE, MODES
+from utils.picture_refs import picture_ref
 from utils.responses import DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT
 
 router = APIRouter(prefix="/api")
@@ -138,8 +140,24 @@ async def document_requirements(request: Request, document_id: int,
         'text': r['requirement'],
         'category': r['category'],
         'priority': r['priority'],
-        'comments': extract_clean_comments(r['comments']),
+        'comments': [{**comment, 'picture': picture_ref(document['id'], comment)}
+                     for comment in extract_clean_comments(r['comments'])],
+        'picture': picture_ref(document['id'], r),
     } for r in rows]
+
+
+@router.get("/documents/{document_id}/pictures/{key}")
+async def document_picture(request: Request, document_id: int,
+                           key: str = PathParam(pattern=KEY_PATTERN)):
+    """A picture from the document's Word file, always as a PNG drawn afresh."""
+    document = await _require_document(request, document_id)
+    try:
+        content = await run_in_threadpool(word_export.picture, _services(request), document, key)
+    except word_export.FileNotKept as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    if content is None:
+        raise HTTPException(status_code=404, detail="The document's Word file has no such picture.")
+    return Response(content=content, media_type="image/png", headers={'Cache-Control': 'no-store'})
 
 
 @router.post("/documents/customer", response_model=schemas.CustomerSuggestion)

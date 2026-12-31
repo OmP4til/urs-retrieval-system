@@ -69,10 +69,18 @@ class DocumentProfile(BaseModel):
     machine_types: List[str]
 
 
+class PictureRef(BaseModel):
+    """Pictures behind a text: ``GET /documents/{document_id}/pictures/{key}`` shows each."""
+    document_id: int
+    keys: List[str]
+    read: bool          # the text was read from them, so a person has to check it
+
+
 class Comment(BaseModel):
     text: str
     author: str
     type: Optional[str] = None
+    picture: Optional[PictureRef] = None
 
 
 class Requirement(BaseModel):
@@ -81,6 +89,7 @@ class Requirement(BaseModel):
     category: str
     priority: str
     comments: List[Comment]
+    picture: Optional[PictureRef] = None
 
 
 class Job(BaseModel):

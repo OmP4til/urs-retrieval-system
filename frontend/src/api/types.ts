@@ -47,10 +47,19 @@ export interface CustomerSuggestion {
   customer: string | null
 }
 
+/** Pictures of a document's Word file that a text came from or goes with. */
+export interface PictureRef {
+  document_id: number
+  keys: string[]
+  /** The text was read from them, which can go wrong, so a person has to check it. */
+  read: boolean
+}
+
 export interface RequirementComment {
   text: string
   author: string
   type: string | null
+  picture?: PictureRef | null
 }
 
 export interface Requirement {
@@ -59,6 +68,7 @@ export interface Requirement {
   category: string
   priority: string
   comments: RequirementComment[]
+  picture?: PictureRef | null
 }
 
 export interface Job {
@@ -123,6 +133,10 @@ export interface MatchRow {
   match_customer?: string | null
   same_customer?: boolean
   same_machine?: boolean
+  /** The pictures behind the three texts, if any. Absent in older results. */
+  requirement_picture?: PictureRef | null
+  matched_picture?: PictureRef | null
+  comment_picture?: PictureRef | null
 }
 
 export interface MatchCounts {
@@ -189,13 +203,22 @@ export interface IngestResult {
   by_priority: Record<string, number>
   /** Answers in a deviation list left out because they name their requirement only by number. */
   answers_without_wording?: number
+  /** Requirements that were read from a picture, or have such a comment. */
+  read_from_pictures?: number
+  /** Pictures nothing could be read from. */
+  unread_pictures?: number
   /** Present in `match` mode: follow this job for the three tables. */
   match_job_id?: number
 }
 
 export interface CommentedRequirement {
   requirement_text: string
-  comments: { comment_text: string; author: string; comment_type: string }[]
+  comments: {
+    comment_text: string
+    author: string
+    comment_type: string
+    from_picture?: boolean
+  }[]
 }
 
 /** Result of an upload job in `comments` mode. */

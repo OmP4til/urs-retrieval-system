@@ -36,6 +36,7 @@ import procrastinate
 
 from utils.document_profiles import preference_for
 from utils.matching_service import match_requirements
+from utils.picture_refs import add_match_pictures
 
 logger = logging.getLogger(__name__)
 
@@ -361,6 +362,7 @@ def match_document(context, document_id: int) -> None:
                                     master_db=svc.master_db, vectorstore=vectorstore,
                                     progress=on_progress, embeddings=embeddings, feedback=memory,
                                     preference=preference)
+        add_match_pictures(report.rows, rows, document['id'], svc.repository)
         svc.store.save_result(job_id, {
             'document': {'id': document['id'], 'name': document['name']},
             **report.to_dict(),

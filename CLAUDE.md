@@ -129,10 +129,18 @@ separate processes. They share code through `utils/` and nothing else.
   A Word file that is mostly a table with a filled-in Glatt answer column becomes one requirement per
   row, with that answer as its comment, stored and matched like any other document. Only the wording
   and the answer are read: internal comments and the sales strategy page must never be stored. A list
-  that gives only clause numbers is refused with the reason. The customer it names is only suggested
+  that gives only clause numbers, or pictures that cannot be read, is refused with the reason. The customer it names is only suggested
   (`POST /api/documents/customer`); a person confirms it on the upload form. A document is known by its
   file name, so a name stored for another customer is refused (409). `tests/test_deviation_list.py`
   pins the rules.
+- **A picture of text in a Word file is read; a drawing is only shown.** `utils/docx_pictures.py` finds the
+  pictures (never in page headers, never the part cropped away in Word), `utils/picture_text.py` reads them
+  with the text reader in Windows, on this computer, and `utils/document_pictures.py` puts the text where the
+  picture stands: in the requirement, or in the comment or answer it is part of. Text read this way is always
+  stored with `from_picture` and the pictures' keys, and shown as "Read from a picture, please check" beside
+  the original; a sign the reader left out is marked `[?]`, never guessed. Only the key is stored: the picture
+  is taken from the kept Word file (`GET /api/documents/{id}/pictures/{key}`) and drawn afresh as a PNG. WMF
+  and EMF are not opened. No picture may ever stop an upload. `tests/test_document_pictures.py` pins the rules.
 - **Never embed what is already stored.** Embedding is nearly all of the time (about 15 texts a
   second on CPU). A stored document's vectors are in the table, so `match_document` reads them
   (`get_embeddings`) and passes them to `match_requirements(embeddings=...)`, which searches the

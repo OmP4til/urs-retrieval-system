@@ -1,4 +1,4 @@
-import { request } from './client'
+import { API_PREFIX, request } from './client'
 import type {
   CustomerSuggestion,
   DocumentSummary,
@@ -28,6 +28,11 @@ export function getRequirements(
     offset: String(offset),
   })
   return request<Requirement[]>(`/documents/${documentId}/requirements?${params.toString()}`)
+}
+
+/** Where a picture of the document's Word file is served, for an `<img>`. */
+export function pictureUrl(documentId: number, key: string): string {
+  return `${API_PREFIX}/documents/${documentId}/pictures/${encodeURIComponent(key)}`
 }
 
 export function matchDocument(documentId: number): Promise<JobCreated> {

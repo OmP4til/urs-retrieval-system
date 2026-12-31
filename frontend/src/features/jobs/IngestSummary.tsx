@@ -24,6 +24,8 @@ function Breakdown({ title, counts }: { title: string; counts: Record<string, nu
 export function IngestSummary({ result }: { result: IngestResult }) {
   const documentId = result.document.id
   const leftOut = result.answers_without_wording ?? 0
+  const fromPictures = result.read_from_pictures ?? 0
+  const unread = result.unread_pictures ?? 0
   return (
     <Card title="Document read">
       <div className={styles.metrics}>
@@ -46,6 +48,23 @@ export function IngestSummary({ result }: { result: IngestResult }) {
           <p>
             {leftOut === 1 ? '1 answer was' : `${leftOut} answers were`} left out: the list gives
             only a clause number, not the wording of the requirement.
+          </p>
+        </Notice>
+      ) : null}
+      {fromPictures > 0 ? (
+        <Notice tone="warning">
+          <p>
+            {fromPictures === 1 ? '1 requirement was' : `${fromPictures} requirements were`} read
+            from pictures, or have a comment that was. Reading a picture can get letters and signs
+            wrong, so check them against the picture shown beside each.
+          </p>
+        </Notice>
+      ) : null}
+      {unread > 0 ? (
+        <Notice tone="warning">
+          <p>
+            {unread === 1 ? '1 picture' : `${unread} pictures`} could not be read. If there are
+            requirements in {unread === 1 ? 'it' : 'them'}, they are missing here.
           </p>
         </Notice>
       ) : null}

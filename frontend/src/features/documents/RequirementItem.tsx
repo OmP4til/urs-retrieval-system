@@ -1,6 +1,7 @@
 import { memo } from 'react'
 
 import type { Requirement } from '@/api'
+import { PictureNote } from '@/components/pictures'
 import { pluralize, truncate } from '@/lib/format'
 
 import styles from './RequirementItem.module.css'
@@ -32,6 +33,11 @@ export const RequirementItem = memo(function RequirementItem({
 
       <div className={styles.body}>
         <p className={styles.full}>{requirement.text}</p>
+        <PictureNote
+          picture={requirement.picture}
+          text={requirement.text}
+          subject={truncate(requirement.text, 80)}
+        />
         {comments.length === 0 ? (
           <p className={styles.none}>No comments on this requirement.</p>
         ) : (
@@ -43,6 +49,11 @@ export const RequirementItem = memo(function RequirementItem({
                   {comment.type ? <span className={styles.type}> · {comment.type}</span> : null}
                 </div>
                 <p>{comment.text}</p>
+                <PictureNote
+                  picture={comment.picture}
+                  text={comment.text}
+                  subject={truncate(comment.text, 80)}
+                />
               </li>
             ))}
           </ul>

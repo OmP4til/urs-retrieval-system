@@ -319,6 +319,7 @@ kept file and says so.
 
 | Method | Path | Notes |
 |---|---|---|
+| `GET` | `/api/documents/{id}/pictures/{key}` | A picture of the document's Word file, as a PNG. The keys are in `picture: {document_id, keys, read}` on requirements and comments, and in `requirement_picture`, `matched_picture` and `comment_picture` on match rows; `read` means the text was read from the picture and has to be checked. `404` when the file has no such picture or was not kept. *built* |
 | `GET` | `/api/documents/{id}/word-export?style=auto\|comments` | What a download would do, without doing it: `{available, message, responses, in_column, columns, as_comments, already_there, unplaced: [{requirement_id, text, reason}]}`. `available` is false (with a `message`) when the original file was not kept. *built* |
 | `GET` | `/api/documents/{id}/word-export/file?style=auto\|comments` | The Word file, saved as `<name> - with responses.docx`. `409` when the original was not kept; `422` for an unknown style. *built* |
 

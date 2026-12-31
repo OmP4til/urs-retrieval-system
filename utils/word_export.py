@@ -1,5 +1,6 @@
 """
-The customer's Word file with the saved responses in it: what a download would do, and the file.
+The customer's Word file with the saved responses in it: what a download would do, the file, and
+the pictures in it.
 
 ``utils/docx_responses.py`` decides where each response goes. This module gathers what it needs (the
 kept file, the requirements, the responses) and remembers recent previews. Reading the file takes
@@ -12,6 +13,7 @@ from collections import OrderedDict
 from typing import Any, Dict, Optional, Tuple
 
 from utils import docx_responses, uploads
+from utils.docx_pictures import picture_as_png
 
 NOT_KEPT = ("The original Word file was not kept for this document. Upload it again, with "
             "\"Force reprocess\" ticked, to enable this.")
@@ -33,6 +35,12 @@ def _kept_file(services, document: Dict[str, Any]) -> Tuple[str, Any]:
         except (ValueError, FileNotFoundError):
             pass
     raise FileNotKept(NOT_KEPT)
+
+
+def picture(services, document: Dict[str, Any], key: str) -> Optional[bytes]:
+    """One picture of the kept file as a PNG, or None if it has none with this key. Raises ``FileNotKept``."""
+    _, path = _kept_file(services, document)
+    return picture_as_png(path.read_bytes(), key)
 
 
 def _requirements(services, document: Dict[str, Any]) -> list:

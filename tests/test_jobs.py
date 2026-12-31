@@ -86,6 +86,9 @@ class FakeRepository:
     def get_document_by_name(self, name):
         return next((d for d in self.DOCS.values() if d['name'] == name), None)
 
+    def get_pictures(self, wanted):
+        return {}
+
     def get_requirements(self, document_name, only_commented=False, limit=None, offset=0):
         rows = self.ROWS.get(document_name, [])
         if only_commented:

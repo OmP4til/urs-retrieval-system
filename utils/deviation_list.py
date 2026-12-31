@@ -14,22 +14,25 @@ Three things about these files decide how they are read:
   answer column are read; nothing else in the file is ever stored.
 * **The wording may be in two languages**, the customer's and then English. The English is kept,
   because that is what other documents are matched in.
+* **The wording may be a screenshot** of the customer's URS, and the answer a drawing. The text of a
+  screenshot is used and marked as such; a drawing is kept with the answer (utils/document_pictures.py).
 * **Some lists give only a clause number**, not the wording. An answer without its question cannot
   be matched to anything, so those rows are counted and left out.
 
-Only python-docx and lxml are used, no model, so the API can call this.
+No model is used, so the API can call this.
 """
 
 import io
 import re
 import zipfile
 from dataclasses import dataclass, field
-from typing import Any, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from docx import Document
 from docx.oxml.ns import qn
 from lxml import etree
 
+from utils.document_pictures import SEE_PICTURE, DocumentPictures, Reading
 from utils.docx_responses import INTERNAL_HEADER, Cell, Grid, build_grid
 
 MIN_ANSWERS = 3              # fewer answers than this is not a list of them
@@ -52,6 +55,9 @@ class DeviationRow:
     author: str = "Glatt"
     number: str = ""                 # the customer's own number for it
     section: str = ""                # the heading it stands under
+    # The pictures in the wording and in the answer (see Reading.fields), empty when there are none.
+    requirement_pictures: Dict[str, Any] = field(default_factory=dict)
+    answer_pictures: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -158,33 +164,54 @@ def _header(grid: Grid) -> Optional[Tuple[int, int]]:
     return None
 
 
-def _wording_column(grid: Grid, header_row: int, answer: int) -> Optional[int]:
+class _Cells:
+    """Reads cells, with the text of the pictures in them."""
+
+    def __init__(self, pictures: DocumentPictures, part):
+        self._pictures, self._part = pictures, part
+
+    def pictures(self, cell: Cell) -> Reading:
+        return self._pictures.inside(cell.tc, self._part)
+
+    def lines(self, cell: Cell) -> List[str]:
+        """What is typed in the cell, then what its pictures say."""
+        return _paragraphs(cell.tc) + self.pictures(cell).lines
+
+
+def _wording_column(cells: _Cells, grid: Grid, header_row: int, answer: int) -> Optional[int]:
     """The column left of the answers that holds the most text: the requirement's wording."""
     best: Optional[Tuple[int, int]] = None
     for head in grid.rows[header_row]:
         name = _joined(_paragraphs(head.tc))
         if head.start >= answer or INTERNAL_HEADER.search(name) or _NOT_WORDING.match(name):
             continue
-        size = sum(_letters(_joined(_paragraphs(cell.tc))) for row in grid.rows[header_row + 1:]
+        size = sum(_letters(_joined(cells.lines(cell))) for row in grid.rows[header_row + 1:]
                    for cell in [_at(row, head.start)] if cell is not None)
         if best is None or size > best[0]:
             best = (size, head.start)
     return best[1] if best else None
 
 
-def _read_table(grid: Grid, header_row: int, answer_column: int, out: DeviationList) -> None:
-    wording_column = _wording_column(grid, header_row, answer_column)
+def _read_table(cells: _Cells, grid: Grid, header_row: int, answer_column: int,
+                out: DeviationList) -> None:
+    wording_column = _wording_column(cells, grid, header_row, answer_column)
     section = ""
     for row in grid.rows[header_row + 1:]:
         answer_cell = _at(row, answer_column)
         wording_cell = _at(row, wording_column) if wording_column is not None else None
         if answer_cell is None or answer_cell is wording_cell:
             continue                                        # a title merged across the table
-        answer, author = _answer(_paragraphs(answer_cell.tc))
-        wording = _joined(english_part(_paragraphs(wording_cell.tc))) if wording_cell else ""
+        answer, author = _answer(cells.lines(answer_cell))
+        answer_pictures = cells.pictures(answer_cell).fields()
+        if answer is None and answer_pictures:
+            answer = SEE_PICTURE
+        wording = _joined(english_part(cells.lines(wording_cell))) if wording_cell else ""
+        wording_pictures = cells.pictures(wording_cell).fields() if wording_cell else {}
         number = next((text for cell in row if cell.start < (wording_column or 0)
                        for text in [_joined(_paragraphs(cell.tc))] if text), "")
-        if number and wording.startswith(number):
+        # Typed again in front of the wording. A number inside a picture is the picture's own.
+        typed = _joined(_paragraphs(wording_cell.tc)) if wording_cell else ""
+        if number and wording.startswith(number) and _letters(typed):
             wording = wording[len(number):].strip(" :-–")
 
         if answer is None and (_CHAPTER.match(number) or not wording):
@@ -193,18 +220,22 @@ def _read_table(grid: Grid, header_row: int, answer_column: int, out: DeviationL
         if _letters(wording) < MIN_LETTERS:
             out.without_wording += 1 if answer else 0
             continue
-        out.rows.append(DeviationRow(wording, answer, author, number, section))
+        out.rows.append(DeviationRow(wording, answer, author, number, section,
+                                     wording_pictures, answer_pictures))
 
 
-def read_deviation_list(docx_bytes: bytes) -> Optional[DeviationList]:
+def read_deviation_list(docx_bytes: bytes,
+                        pictures: Optional[DocumentPictures] = None) -> Optional[DeviationList]:
     """
     The rows of a deviation list, or None when the file is not one.
 
     It is one when most of its text is in tables with a filled-in column for Glatt's answers. A
     URS that merely has such a column in one table is left to the ordinary reader, which would
-    otherwise lose everything outside that table.
+    otherwise lose everything outside that table. ``pictures`` is what the file's pictures say.
     """
-    body = Document(io.BytesIO(docx_bytes)).element.body
+    document = Document(io.BytesIO(docx_bytes))
+    body = document.element.body
+    cells = _Cells(pictures or DocumentPictures(), document.part)
     found = DeviationList()
     inside = 0
     for tbl in body.iter(qn("w:tbl")):
@@ -212,7 +243,7 @@ def read_deviation_list(docx_bytes: bytes) -> Optional[DeviationList]:
         header = _header(grid)
         if header is None:
             continue
-        _read_table(grid, *header, found)
+        _read_table(cells, grid, *header, found)
         inside += sum(_letters(t.text or "") for t in tbl.iter(qn("w:t")))
     total = sum(_letters(t.text or "") for t in body.iter(qn("w:t")))
     if found.answered + found.without_wording < MIN_ANSWERS or inside < MIN_SHARE * total:
@@ -275,9 +306,10 @@ def as_pairs(found: DeviationList, structurer: Any, document_name: str) -> List[
     pairs = []
     for row in found.rows:
         context = " ".join(part for part in (row.section, row.number) if part) or document_name
-        requirement = structurer.requirement(row.requirement, context, len(pairs) + 1)
+        requirement = {**structurer.requirement(row.requirement, context, len(pairs) + 1),
+                       **row.requirement_pictures}
         comments = [{'comment_text': row.answer, 'author': row.author,
                      'comment_type': 'vendor_response', 'confidence': 1.0,
-                     'source': 'deviation_list'}] if row.answer else []
+                     'source': 'deviation_list', **row.answer_pictures}] if row.answer else []
         pairs.append({'requirement': requirement, 'comments': comments})
     return pairs

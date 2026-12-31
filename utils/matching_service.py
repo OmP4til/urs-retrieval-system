@@ -81,6 +81,10 @@ class MatchRow:
     match_customer: Optional[str] = None
     same_customer: bool = False
     same_machine: bool = False
+    # The pictures behind the three texts, filled in afterwards (utils/picture_refs.py).
+    requirement_picture: Optional[Dict[str, Any]] = None
+    matched_picture: Optional[Dict[str, Any]] = None
+    comment_picture: Optional[Dict[str, Any]] = None
 
     def to_display_dict(self) -> Dict[str, Any]:
         """

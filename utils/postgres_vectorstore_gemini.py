@@ -254,6 +254,10 @@ class PostgresVectorStoreGemini:
                     'confidence': float(requirement_obj.get('confidence', 0.8)),  # Convert to Python float
                     'source_context': requirement_obj.get('source_context', '')
                 }
+                # The pictures it was read from (utils/document_pictures.py).
+                for name in ('pictures', 'from_picture'):
+                    if name in requirement_obj:
+                        metadata[name] = requirement_obj[name]
 
                 # Format individual comments for this specific requirement
                 individual_comments = None
@@ -266,7 +270,7 @@ class PostgresVectorStoreGemini:
                             # Convert numpy types to Python native types
                             if hasattr(value, 'item'):  # numpy scalar
                                 cleaned_comment[field] = float(value.item())
-                            elif isinstance(value, (int, float, str, bool, type(None))):
+                            elif isinstance(value, (int, float, str, bool, type(None))) or field == 'pictures':
                                 cleaned_comment[field] = value
                             else:
                                 cleaned_comment[field] = str(value)

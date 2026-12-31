@@ -39,6 +39,9 @@ export function CommentsView({ result }: { result: CommentsResult }) {
                   <strong>{comment.author}</strong>
                   <span className={styles.type}> · {comment.comment_type}</span>
                   <p>{comment.comment_text}</p>
+                  {comment.from_picture ? (
+                    <p className={styles.type}>Read from a picture, please check</p>
+                  ) : null}
                 </li>
               ))}
             </ul>

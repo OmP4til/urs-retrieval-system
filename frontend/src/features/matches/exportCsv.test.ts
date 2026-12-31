@@ -89,6 +89,27 @@ describe('tableCsv', () => {
   })
 })
 
+describe('texts read from a picture', () => {
+  const picture = { document_id: 1, keys: ['k'], read: true }
+  const rows = [
+    makeRow({ requirement: 'Tank', requirement_picture: picture, comment_picture: picture }),
+    makeRow({ requirement: 'Pump', requirement_picture: { ...picture, read: false } }),
+  ]
+
+  it('are named in a last column, which only appears when there are any', () => {
+    const lines = tableCsv(TABLES.no_match, rows, none).split('\r\n')
+    expect(lines[0]).toMatch(/,Read From Picture$/)
+    expect(lines[1]).toMatch(/,"URS requirement, comment"$/)
+    expect(lines[2]).toMatch(/,$/)
+    expect(tableCsv(TABLES.no_match, rows.slice(1), none)).not.toContain('Read From Picture')
+  })
+
+  it('are named in the file with all results too', () => {
+    const result = { ...makeMatchResult(), no_match: rows }
+    expect(allResultsCsv(result, none)).toContain('"URS requirement, comment"')
+  })
+})
+
 describe('allResultsCsv', () => {
   const lines = (lookup = none) => allResultsCsv(makeMatchResult(), lookup).split('\r\n')
 

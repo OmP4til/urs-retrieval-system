@@ -15,7 +15,7 @@ for as long as the document's first row exists. Lookups are by exact name, never
 ``LIKE``, so one document's name cannot match another's.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from utils.database import Database, requirements_db
 
@@ -111,5 +111,27 @@ class RequirementsRepository:
                 'category': metadata.get('category', 'Unknown'),
                 'priority': metadata.get('priority', 'Unknown'),
                 'extraction_type': row[4],
+                'pictures': metadata.get('pictures') or [],
+                'from_picture': bool(metadata.get('from_picture')),
             })
         return out
+
+    def get_pictures(self, wanted: List[Tuple[str, str]]) -> Dict[Tuple[str, str], Dict[str, Any]]:
+        """
+        For these ``(document name, requirement text)``: ``{document_id, pictures, from_picture,
+        comments}`` of those that have a picture, in the requirement or in a comment on it.
+        """
+        if not wanted:
+            return {}
+        rows = self._query("""
+            SELECT r.document_name, r.requirement, r.metadata, r.comments,
+                   (SELECT MIN(d.id) FROM requirements d WHERE d.document_name = r.document_name)
+            FROM requirements r
+            JOIN unnest(%s::text[], %s::text[]) AS w(document_name, requirement)
+              ON r.document_name = w.document_name AND r.requirement = w.requirement
+            WHERE r.metadata->'pictures' IS NOT NULL OR r.comments LIKE %s
+        """, ([name for name, _ in wanted], [text for _, text in wanted], '%"pictures"%'))
+        return {(row[0], row[1]): {'document_id': row[4], 'comments': row[3],
+                                   'pictures': (row[2] or {}).get('pictures') or [],
+                                   'from_picture': bool((row[2] or {}).get('from_picture'))}
+                for row in rows}

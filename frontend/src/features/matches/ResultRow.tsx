@@ -1,6 +1,7 @@
 import { memo } from 'react'
 
 import type { MatchRow, ReviewerResponse, VerdictKind } from '@/api'
+import { PictureNote } from '@/components/pictures'
 import { cx } from '@/lib/cx'
 import { truncate } from '@/lib/format'
 
@@ -82,6 +83,7 @@ export const ResultRow = memo(function ResultRow({
 
       <td className={styles.asked}>
         {requirement ? <ClampedText text={requirement.text(row)} /> : null}
+        <PictureNote picture={row.requirement_picture} text={row.requirement} subject={subject} />
         <p className={styles.tags}>
           {tags.map((tag) => (
             <span key={tag.id}>
@@ -123,10 +125,20 @@ export const ResultRow = memo(function ResultRow({
           <div className={styles.matched}>
             <ClampedText text={matched.text(row)} />
           </div>
+          <PictureNote
+            picture={row.matched_picture}
+            text={row.matched_requirement}
+            subject={`the match of ${subject}`}
+          />
           {comment ? (
             <div className={styles.comment}>
               <strong>Comment given then:</strong>
               <ClampedText text={comment} />
+              <PictureNote
+                picture={row.comment_picture}
+                text={comment}
+                subject={`the comment given to ${subject}`}
+              />
               {response && row.requirement_id !== null ? (
                 <UseCommentButton
                   comment={comment}

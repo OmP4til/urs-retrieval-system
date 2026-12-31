@@ -13,9 +13,11 @@ the functions, so importing this module is cheap.
 
 import logging
 import shutil
+import tempfile
 from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -35,33 +37,56 @@ class IngestError(Exception):
     """The document could not be turned into requirements. The message is user-facing."""
 
 
-def read_document(path: Path, processor) -> Tuple[str, Optional[bytes], Dict[str, list]]:
+@dataclass
+class Source:
+    """What was read from an uploaded file."""
+    text: str
+    docx_bytes: Optional[bytes] = None                              # None for a PDF
+    pdf_comments: Dict[str, list] = field(default_factory=dict)     # empty for anything else
+    pictures: Any = None                                            # DocumentPictures, for Word
+
+
+def _read_word(path: Path) -> Source:
+    """A .docx: its text, with the text of its pictures where they stand."""
+    from utils.document_pictures import DocumentPictures
+    from utils.extractors import extract_text_from_docx
+    docx_bytes = path.read_bytes()
+    try:
+        pictures = DocumentPictures.read(docx_bytes)
+        typed_in = pictures.typed_in(docx_bytes)
+    except Exception:  # noqa: BLE001 - an odd picture must not stop the text from being read
+        logger.warning("The pictures in %s could not be read", path.name, exc_info=True)
+        pictures, typed_in = DocumentPictures(), docx_bytes
+    if typed_in is docx_bytes:
+        return Source(extract_text_from_docx(str(path)), docx_bytes, pictures=pictures)
+    with tempfile.TemporaryDirectory(prefix="urs_word_", ignore_cleanup_errors=True) as folder:
+        copy = Path(folder) / "document.docx"
+        copy.write_bytes(typed_in)
+        return Source(extract_text_from_docx(str(copy)), docx_bytes, pictures=pictures)
+
+
+def read_document(path: Path, processor) -> Source:
     """
-    Read a document into text, and keep the DOCX bytes comments are read from.
+    Read a document into text, and keep the DOCX bytes and pictures comments are read from.
 
     Word documents have a native text layer and are read directly. A legacy
     ``.doc`` is converted to ``.docx`` first (comments survive the trip). A PDF
     that contains its text is read directly too, with its comments; a scan goes
     through the OCR model, which is the slow path.
-
-    Returns ``(text, docx_bytes, pdf_comments)``; ``docx_bytes`` is None for a PDF,
-    and ``pdf_comments`` is empty for anything else.
     """
     ext = path.suffix.lower()
 
     if ext == '.docx':
-        from utils.extractors import extract_text_from_docx
-        return extract_text_from_docx(str(path)), path.read_bytes(), {}
+        return _read_word(path)
 
     if ext == '.doc':
-        from utils.extractors import extract_text_from_docx
         from utils.unlimited_ocr_processor import convert_doc_to_docx
         try:
             converted = Path(convert_doc_to_docx(str(path)))
         except RuntimeError as exc:
             raise IngestError(f"Could not read the legacy .doc file: {exc}") from exc
         try:
-            return extract_text_from_docx(str(converted)), converted.read_bytes(), {}
+            return _read_word(converted)
         finally:
             shutil.rmtree(converted.parent, ignore_errors=True)
 
@@ -69,8 +94,8 @@ def read_document(path: Path, processor) -> Tuple[str, Optional[bytes], Dict[str
         from utils.pdf_text import read_pdf
         content = read_pdf(path)
         if content is not None:
-            return content.text, None, content.comments
-        return processor.parse_document(str(path)), None, {}
+            return Source(content.text, pdf_comments=content.comments)
+        return Source(processor.parse_document(str(path)))
 
     raise IngestError(f"Unsupported file type: {ext}")
 
@@ -87,30 +112,47 @@ def _abbreviations(docx_bytes: Optional[bytes], document_name: str) -> list:
         return []
 
 
-def _deviation_list(docx_bytes: Optional[bytes], document_name: str):
+def _deviation_list(docx_bytes: Optional[bytes], document_name: str, pictures):
     """The file's rows when it is a Glatt deviation list (utils/deviation_list.py), or None."""
     if not docx_bytes:
         return None
     from utils.deviation_list import read_deviation_list
     try:
-        found = read_deviation_list(docx_bytes)
+        found = read_deviation_list(docx_bytes, pictures)
     except Exception:  # noqa: BLE001 - an odd table must not stop an ordinary URS from being read
         logger.warning("Could not look for a deviation list in %s", document_name, exc_info=True)
         return None
     if found and not found.rows:
         raise IngestError(
-            f"This deviation list gives only clause numbers for its {found.without_wording} answers, "
-            "not the wording of the requirements, so the answers cannot be matched to anything. "
+            f"This deviation list has no readable wording for its {found.without_wording} answers, only "
+            "clause numbers or pictures that could not be read, so they cannot be matched to anything. "
             "Upload the customer's URS with Glatt's comments in it instead.")
     return found
 
 
+def _comments(source: Source, document_name: str) -> Dict[str, list]:
+    """The comments to use instead of the ones ``docx_bytes`` gives: a PDF's, or those with pictures."""
+    if source.docx_bytes is None or source.pictures is None or not source.pictures.texts:
+        return source.pdf_comments
+    from utils.unlimited_ocr_processor import _load_docx_comments
+    try:
+        return source.pictures.add_to_comments(source.docx_bytes,
+                                               _load_docx_comments(source.docx_bytes))
+    except Exception:  # noqa: BLE001 - the comments are then read without their pictures
+        logger.warning("The pictures in the comments of %s could not be used", document_name,
+                       exc_info=True)
+        return {}
+
+
 def _extract(processor, text: str, document_name: str, docx_bytes: Optional[bytes],
-             pdf_comments: Dict[str, list], deviations) -> Dict[str, Any]:
+             comments: Dict[str, list], deviations, pictures=None) -> Dict[str, Any]:
     if deviations is None:
-        return processor.extract_requirements_with_comments_holistically(
+        extraction = processor.extract_requirements_with_comments_holistically(
             full_document_text=text, document_name=document_name, file_bytes=docx_bytes,
-            comments=pdf_comments)
+            comments=comments)
+        if pictures is not None:
+            pictures.mark(extraction.get('requirements', []))
+        return extraction
     from utils.deviation_list import as_pairs
     from utils.unlimited_ocr_processor import RequirementStructurer
     pairs = as_pairs(deviations, RequirementStructurer(), document_name)
@@ -144,13 +186,15 @@ def ingest_document(path: Path, document_name: str, mode: str, processor, vector
             progress(stage, done, total)
 
     report("parsing")
-    text, docx_bytes, pdf_comments = read_document(path, processor)
+    source = read_document(path, processor)
+    text, docx_bytes, pictures = source.text, source.docx_bytes, source.pictures
     if not text or len(text.strip()) < MIN_TEXT_CHARS:
         raise IngestError(
             "Could not extract meaningful text from the document "
             f"({len(text.strip()) if text else 0} characters read).")
     logger.info("Read %d characters from %s", len(text), document_name)
-    deviations = _deviation_list(docx_bytes, document_name)
+    deviations = _deviation_list(docx_bytes, document_name, pictures)
+    comments = _comments(source, document_name) if deviations is None else {}
     report("parsing", 1, 1)
 
     if mode == MODE_COMMENTS:
@@ -162,7 +206,7 @@ def ingest_document(path: Path, document_name: str, mode: str, processor, vector
         else:
             items = processor.extract_comments_and_responses(
                 full_document_text=text, document_name=document_name, file_bytes=docx_bytes,
-                comments=pdf_comments)
+                comments=comments)
         authors = sorted({c.get('author', 'Unknown')
                           for item in items for c in item.get('comments', [])
                           if isinstance(c, dict)})
@@ -176,7 +220,7 @@ def ingest_document(path: Path, document_name: str, mode: str, processor, vector
         }
 
     report("structuring")
-    extraction = _extract(processor, text, document_name, docx_bytes, pdf_comments, deviations)
+    extraction = _extract(processor, text, document_name, docx_bytes, comments, deviations, pictures)
     requirements = extraction.get('requirements', [])
     pairs = extraction.get('requirement_comment_pairs', [])
     if not requirements:
@@ -206,4 +250,10 @@ def ingest_document(path: Path, document_name: str, mode: str, processor, vector
         'by_priority': dict(Counter(r.get('priority', 'unknown') for r in requirements)),
         # Answers in a deviation list that name their requirement only by number, so were left out.
         'answers_without_wording': deviations.without_wording if deviations else 0,
+        # Requirements and comments whose text was read from a picture, for a person to check, and
+        # pictures nothing could be read from.
+        'read_from_pictures': sum(
+            1 for p in pairs if p['requirement'].get('from_picture')
+            or any(c.get('from_picture') for c in p.get('comments', []))),
+        'unread_pictures': pictures.unread if pictures is not None else 0,
     }

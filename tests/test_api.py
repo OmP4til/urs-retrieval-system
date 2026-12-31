@@ -200,8 +200,9 @@ def test_document_requirements_with_comments_parsed():
         rows = client.get("/api/documents/7/requirements").json()
         commented = client.get("/api/documents/7/requirements?only_commented=true").json()
 
-    assert rows[0] == {'id': 7, 'text': 'A', 'category': 'safety', 'priority': 'high',
-                       'comments': [{'text': 'We comply', 'author': 'Asha', 'type': 'response'}]}
+    assert rows[0] == {'id': 7, 'text': 'A', 'category': 'safety', 'priority': 'high', 'picture': None,
+                       'comments': [{'text': 'We comply', 'author': 'Asha', 'type': 'response',
+                                     'picture': None}]}
     assert rows[1]['comments'] == []
     assert [r['id'] for r in commented] == [7]
 
@@ -680,6 +681,41 @@ def test_a_kept_file_that_has_gone_missing_is_not_a_server_error():
         (Path(services.uploads_dir) / "kept" / "source.docx").unlink()
         body = client.get("/api/documents/7/word-export").json()
     assert body['available'] is False
+
+
+def test_a_picture_of_the_word_file_is_shown_beside_its_text():
+    import io
+    from docx import Document
+    from PIL import Image
+    from utils.docx_pictures import all_pictures
+    with client_for() as (client, services):
+        keep_a_word_file(services)
+        path = Path(services.uploads_dir) / "kept" / "source.docx"
+        drawn = io.BytesIO()
+        Image.new("RGB", (80, 40), "green").save(drawn, "JPEG")
+        doc = Document(str(path))
+        doc.add_paragraph().add_run().add_picture(drawn)
+        doc.save(str(path))
+        key = all_pictures(path.read_bytes())[0].key
+        comment = {"comment_text": "As drawn", "author": "Glatt", "comment_type": "vendor_response",
+                   "pictures": [key], "from_picture": False}
+        services.repository.ROWS['Doc.docx'][0].update(
+            pictures=[key], from_picture=True, comments=json.dumps({"comments": [comment]}))
+
+        rows = client.get("/api/documents/7/requirements").json()
+        shown = client.get(f"/api/documents/7/pictures/{key}")
+        unknown = client.get(f"/api/documents/7/pictures/{'0' * 32}")
+        malformed = client.get("/api/documents/7/pictures/source.docx")
+        path.unlink()
+        gone = client.get(f"/api/documents/7/pictures/{key}")
+
+    assert rows[0]['picture'] == {'document_id': 7, 'keys': [key], 'read': True}
+    assert rows[0]['comments'][0]['picture'] == {'document_id': 7, 'keys': [key], 'read': False}
+    assert rows[1]['picture'] is None
+    assert shown.status_code == 200 and shown.headers['content-type'] == 'image/png'
+    assert shown.headers['cache-control'] == 'no-store'
+    assert Image.open(io.BytesIO(shown.content)).size == (80, 40)
+    assert (unknown.status_code, malformed.status_code, gone.status_code) == (404, 422, 404)
 
 
 # --------------------------------------------------------------------------- #
